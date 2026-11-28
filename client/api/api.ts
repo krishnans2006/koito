@@ -106,6 +106,25 @@ function mapTrack(from: number, to: number): Promise<Response> {
     body: JSON.stringify({ track_id: from }),
   });
 }
+type PrimaryTrackMetadata = {
+  title: string;
+  mbid?: string;
+  album: { name: string; mbid?: string };
+  artists: { name: string; mbid?: string }[];
+};
+
+async function createPrimaryTrack(
+  sourceId: number,
+  metadata: PrimaryTrackMetadata,
+): Promise<{ id: number }> {
+  const response = await fetch(`/apis/web/v1/track/${sourceId}/mappings/primary`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(metadata),
+  });
+  return handleJson<{ id: number }>(response);
+}
+
 function unmapTrack(from: number, to: number): Promise<Response> {
   return fetch(`/apis/web/v1/track/${to}/mappings/${from}`, {
     method: "DELETE",
@@ -315,6 +334,7 @@ export {
   mergeTracks,
   getTrackMappings,
   mapTrack,
+  createPrimaryTrack,
   unmapTrack,
   mergeAlbums,
   mergeArtists,

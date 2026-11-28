@@ -168,38 +168,9 @@ func (s *Sqlite) SaveAlbum(ctx context.Context, opts db.SaveAlbumOpts) (*models.
 	}
 	defer tx.Rollback()
 
-	variousArtistsInt := 0
-	if opts.VariousArtists {
-		variousArtistsInt = 1
-	}
-	res, err := tx.ExecContext(ctx,
-		`INSERT INTO releases (musicbrainz_id, various_artists, image, image_source) VALUES (?,?,?,?)`,
-		nullableUUID(&opts.MusicBrainzID), variousArtistsInt,
-		nullableUUID(&opts.Image),
-		sql.NullString{String: opts.ImageSrc, Valid: opts.ImageSrc != ""},
-	)
+	id, err := insertAlbum(ctx, tx, opts)
 	if err != nil {
-		return nil, fmt.Errorf("SaveAlbum: insert: %w", err)
-	}
-	id64, _ := res.LastInsertId()
-	id := int32(id64)
-
-	for i, artistID := range opts.ArtistIDs {
-		isPrimary := 0
-		if i == 0 {
-			isPrimary = 1
-		}
-		if _, err := tx.ExecContext(ctx,
-			`INSERT OR IGNORE INTO artist_releases (artist_id, release_id, is_primary) VALUES (?,?,?)`,
-			artistID, id, isPrimary); err != nil {
-			return nil, fmt.Errorf("SaveAlbum: associate artist: %w", err)
-		}
-	}
-
-	if _, err := tx.ExecContext(ctx,
-		`INSERT INTO release_aliases (release_id, alias, source, is_primary) VALUES (?,?,?,1)`,
-		id, opts.Title, "Canonical"); err != nil {
-		return nil, fmt.Errorf("SaveAlbum: canonical alias: %w", err)
+		return nil, err
 	}
 
 	if err := tx.Commit(); err != nil {
@@ -224,6 +195,47 @@ func (s *Sqlite) SaveAlbum(ctx context.Context, opts db.SaveAlbumOpts) (*models.
 		ret.Image = catalog.BuildImageList(&u)
 	}
 	return ret, nil
+}
+
+func insertAlbum(ctx context.Context, tx *sql.Tx, opts db.SaveAlbumOpts) (int32, error) {
+	variousArtistsInt := 0
+	if opts.VariousArtists {
+		variousArtistsInt = 1
+	}
+	res, err := tx.ExecContext(ctx,
+		`INSERT INTO releases (musicbrainz_id, various_artists, image, image_source) VALUES (?,?,?,?)`,
+		nullableUUID(&opts.MusicBrainzID), variousArtistsInt,
+		nullableUUID(&opts.Image),
+		sql.NullString{String: opts.ImageSrc, Valid: opts.ImageSrc != ""},
+	)
+	if err != nil {
+		return 0, fmt.Errorf("SaveAlbum: insert: %w", err)
+	}
+	id64, err := res.LastInsertId()
+	if err != nil {
+		return 0, fmt.Errorf("SaveAlbum: inserted ID: %w", err)
+	}
+	id := int32(id64)
+
+	for i, artistID := range opts.ArtistIDs {
+		isPrimary := 0
+		if i == 0 {
+			isPrimary = 1
+		}
+		if _, err := tx.ExecContext(ctx,
+			`INSERT OR IGNORE INTO artist_releases (artist_id, release_id, is_primary) VALUES (?,?,?)`,
+			artistID, id, isPrimary); err != nil {
+			return 0, fmt.Errorf("SaveAlbum: associate artist: %w", err)
+		}
+	}
+
+	if _, err := tx.ExecContext(ctx,
+		`INSERT INTO release_aliases (release_id, alias, source, is_primary) VALUES (?,?,?,1)`,
+		id, opts.Title, "Canonical"); err != nil {
+		return 0, fmt.Errorf("SaveAlbum: canonical alias: %w", err)
+	}
+
+	return id, nil
 }
 
 func (s *Sqlite) SaveAlbumAliases(ctx context.Context, id int32, aliases []string, source string) error {

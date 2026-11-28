@@ -40,6 +40,18 @@ type SaveTrackOpts struct {
 	Duration       int32
 }
 
+type CreatePrimaryTrackOpts struct {
+	Title          string
+	RecordingMbzID uuid.UUID
+	Album          NamedMappingItem
+	Artists        []NamedMappingItem
+}
+
+type NamedMappingItem struct {
+	Name string    `json:"name"`
+	MBID uuid.UUID `json:"mbid,omitempty"`
+}
+
 type SaveAlbumOpts struct {
 	Title          string
 	MusicBrainzID  uuid.UUID

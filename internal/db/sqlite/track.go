@@ -28,7 +28,7 @@ func (s *Sqlite) GetTrack(ctx context.Context, opts db.GetTrackOpts) (*models.Tr
 		}
 		opts.ID = id
 	} else if len(opts.ArtistIDs) > 0 && opts.ReleaseID != 0 {
-		id, err := s.trackByTrackInfo(ctx, opts.Title, opts.ReleaseID, opts.ArtistIDs)
+		id, err := trackByTrackInfo(ctx, s.db, opts.Title, opts.ReleaseID, opts.ArtistIDs)
 		if errors.Is(err, sql.ErrNoRows) {
 			return nil, fmt.Errorf("GetTrack: by track info: %w", db.ErrNotFound)
 		}
@@ -92,18 +92,23 @@ func (s *Sqlite) getTrackByID(ctx context.Context, id int32, resolveMapping bool
 }
 
 // trackByTrackInfo finds a track by title + release + all artist IDs. Mirrors GetTrackByTrackInfo.
-func (s *Sqlite) trackByTrackInfo(ctx context.Context, title string, releaseID int32, artistIDs []int32) (int32, error) {
+func trackByTrackInfo(ctx context.Context, q interface {
+	QueryRowContext(context.Context, string, ...any) *sql.Row
+}, title string, releaseID int32, artistIDs []int32) (int32, error) {
 	if len(artistIDs) == 0 {
 		return 0, errors.New("trackByTrackInfo: no artist IDs provided")
 	}
 	placeholders := strings.Repeat("?,", len(artistIDs))
 	placeholders = placeholders[:len(placeholders)-1]
+	// A primary created with a different recording ID can share the source's title and credits.
 	query := fmt.Sprintf(`
 		SELECT t.id FROM tracks_with_title t
 		JOIN artist_tracks at2 ON at2.track_id = t.id
 		WHERE t.title = ? AND t.release_id = ? AND at2.artist_id IN (%s)
 		GROUP BY t.id
-		HAVING COUNT(DISTINCT at2.artist_id) = ?`, placeholders)
+		HAVING COUNT(DISTINCT at2.artist_id) = ?
+		ORDER BY EXISTS (SELECT 1 FROM track_mappings WHERE track_id = t.id) DESC, t.id
+		LIMIT 1`, placeholders)
 
 	args := make([]any, 2+len(artistIDs)+1)
 	args[0] = title
@@ -114,7 +119,8 @@ func (s *Sqlite) trackByTrackInfo(ctx context.Context, title string, releaseID i
 	args[2+len(artistIDs)] = len(artistIDs)
 
 	var id int32
-	return id, s.db.QueryRowContext(ctx, query, args...).Scan(&id)
+	err := q.QueryRowContext(ctx, query, args...).Scan(&id)
+	return id, err
 }
 
 func (s *Sqlite) SaveTrack(ctx context.Context, opts db.SaveTrackOpts) (*models.Track, error) {
@@ -134,37 +140,9 @@ func (s *Sqlite) SaveTrack(ctx context.Context, opts db.SaveTrackOpts) (*models.
 	}
 	defer tx.Rollback()
 
-	res, err := tx.ExecContext(ctx,
-		`INSERT INTO tracks (musicbrainz_id, release_id, duration) VALUES (?,?,?)`,
-		nullableUUID(&opts.RecordingMbzID), opts.AlbumID, opts.Duration,
-	)
+	id, err := insertTrack(ctx, tx, opts)
 	if err != nil {
-		return nil, fmt.Errorf("SaveTrack: insert: %w", err)
-	}
-	id64, _ := res.LastInsertId()
-	id := int32(id64)
-
-	for i, artistID := range opts.ArtistIDs {
-		isPrimary := 0
-		if i == 0 {
-			isPrimary = 1
-		}
-		if _, err := tx.ExecContext(ctx,
-			`INSERT OR IGNORE INTO artist_tracks (artist_id, track_id, is_primary) VALUES (?,?,?)`,
-			artistID, id, isPrimary); err != nil {
-			return nil, fmt.Errorf("SaveTrack: associate artist to track: %w", err)
-		}
-		if _, err := tx.ExecContext(ctx,
-			`INSERT OR IGNORE INTO artist_releases (artist_id, release_id, is_primary) VALUES (?,?,0)`,
-			artistID, opts.AlbumID); err != nil {
-			return nil, fmt.Errorf("SaveTrack: associate artist to release: %w", err)
-		}
-	}
-
-	if _, err := tx.ExecContext(ctx,
-		`INSERT INTO track_aliases (track_id, alias, source, is_primary) VALUES (?,?,?,1)`,
-		id, opts.Title, "Canonical"); err != nil {
-		return nil, fmt.Errorf("SaveTrack: canonical alias: %w", err)
+		return nil, err
 	}
 
 	if err := tx.Commit(); err != nil {
@@ -182,6 +160,46 @@ func (s *Sqlite) SaveTrack(ctx context.Context, opts db.SaveTrackOpts) (*models.
 		ret.MbzID = &u
 	}
 	return ret, nil
+}
+
+func insertTrack(ctx context.Context, tx *sql.Tx, opts db.SaveTrackOpts) (int32, error) {
+	res, err := tx.ExecContext(ctx,
+		`INSERT INTO tracks (musicbrainz_id, release_id, duration) VALUES (?,?,?)`,
+		nullableUUID(&opts.RecordingMbzID), opts.AlbumID, opts.Duration,
+	)
+	if err != nil {
+		return 0, fmt.Errorf("SaveTrack: insert: %w", err)
+	}
+	id64, err := res.LastInsertId()
+	if err != nil {
+		return 0, fmt.Errorf("SaveTrack: inserted ID: %w", err)
+	}
+	id := int32(id64)
+
+	for i, artistID := range opts.ArtistIDs {
+		isPrimary := 0
+		if i == 0 {
+			isPrimary = 1
+		}
+		if _, err := tx.ExecContext(ctx,
+			`INSERT OR IGNORE INTO artist_tracks (artist_id, track_id, is_primary) VALUES (?,?,?)`,
+			artistID, id, isPrimary); err != nil {
+			return 0, fmt.Errorf("SaveTrack: associate artist to track: %w", err)
+		}
+		if _, err := tx.ExecContext(ctx,
+			`INSERT OR IGNORE INTO artist_releases (artist_id, release_id, is_primary) VALUES (?,?,0)`,
+			artistID, opts.AlbumID); err != nil {
+			return 0, fmt.Errorf("SaveTrack: associate artist to release: %w", err)
+		}
+	}
+
+	if _, err := tx.ExecContext(ctx,
+		`INSERT INTO track_aliases (track_id, alias, source, is_primary) VALUES (?,?,?,1)`,
+		id, opts.Title, "Canonical"); err != nil {
+		return 0, fmt.Errorf("SaveTrack: canonical alias: %w", err)
+	}
+
+	return id, nil
 }
 
 func (s *Sqlite) SaveTrackAliases(ctx context.Context, id int32, aliases []string, source string) error {

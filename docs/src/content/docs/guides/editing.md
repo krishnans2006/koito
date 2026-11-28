@@ -34,6 +34,8 @@ Note that you can only edit images on an artist or album page, as the image show
 
 Open the **Map Tracks** button on the track you want to use as primary. Search for another version, select it, and click **Map Tracks**. You can reverse the direction before saving.
 
+If the primary track does not exist yet, open **Map Tracks** on the original track and choose **Create primary track**. Enter a title and optionally specify an album, artist credits, and MusicBrainz IDs. Leave album and artist fields blank to keep the original credits. Existing MusicBrainz IDs reuse the corresponding artist or album. The new track starts with no scrobbles of its own and can be selected as the primary for additional mappings.
+
 Koito groups existing and future scrobbles from the mapped track under the primary track in history, activity, and rankings. Each play keeps the duration and stored track of the version you listened to. The primary track supplies the displayed title, album, and artist credits for the group.
 
 To separate the tracks again, open **Map Tracks** and click **Unmap** next to the mapping. Both tracks and their original scrobbles are preserved. Remove a track's mappings before merging it into another track. A primary track can receive permanent merges and keep its mappings. Mappings are stored in the SQLite database. Koito's JSON scrobble export contains the original plays, so re-create the mappings after importing that export into another instance.

@@ -7,6 +7,7 @@ import (
 	"github.com/gabehf/koito/internal/db"
 	"github.com/gabehf/koito/internal/logger"
 	"github.com/gabehf/koito/internal/utils"
+	"github.com/google/uuid"
 )
 
 func GetTrackMappingsHandler(store db.TrackMappingStore) http.HandlerFunc {
@@ -81,5 +82,46 @@ func UnmapTrackHandler(store db.TrackMappingStore) http.HandlerFunc {
 			return
 		}
 		w.WriteHeader(http.StatusNoContent)
+	}
+}
+
+func CreatePrimaryTrackHandler(store db.TrackMappingStore) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		ctx := r.Context()
+		l := logger.FromContext(ctx)
+
+		sourceID, err := utils.ParseIDParam(r, "id")
+		if err != nil || sourceID <= 0 {
+			utils.WriteError(w, "invalid track id", http.StatusBadRequest)
+			return
+		}
+		body, err := utils.DecodeBody[struct {
+			Title   string                `json:"title"`
+			MBID    uuid.UUID             `json:"mbid"`
+			Album   db.NamedMappingItem   `json:"album"`
+			Artists []db.NamedMappingItem `json:"artists"`
+		}](r)
+		if err != nil {
+			utils.WriteError(w, "invalid request body or MusicBrainz ID", http.StatusBadRequest)
+			return
+		}
+		id, err := store.CreatePrimaryTrack(ctx, sourceID, db.CreatePrimaryTrackOpts{
+			Title: body.Title, RecordingMbzID: body.MBID, Album: body.Album, Artists: body.Artists,
+		})
+		switch {
+		case err == nil:
+			utils.WriteJSON(w, http.StatusCreated, struct {
+				ID int32 `json:"id"`
+			}{ID: id})
+		case errors.Is(err, db.ErrInvalidPrimaryTrack):
+			utils.WriteError(w, err.Error(), http.StatusBadRequest)
+		case errors.Is(err, db.ErrNotFound):
+			utils.WriteError(w, "track not found", http.StatusNotFound)
+		case errors.Is(err, db.ErrPrimaryTrackExists), errors.Is(err, db.ErrTrackMappingConflict):
+			utils.WriteError(w, err.Error(), http.StatusConflict)
+		default:
+			l.Err(err).Msg("CreatePrimaryTrackHandler: Failed to create primary track")
+			utils.WriteError(w, "failed to create primary track", http.StatusInternalServerError)
+		}
 	}
 }

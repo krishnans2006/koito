@@ -68,6 +68,7 @@ type TrackStore interface {
 }
 
 type TrackMappingStore interface {
+	CreatePrimaryTrack(ctx context.Context, sourceID int32, opts CreatePrimaryTrackOpts) (int32, error)
 	MapTrack(ctx context.Context, fromID, toID int32) error
 	UnmapTrack(ctx context.Context, fromID, toID int32) error
 	GetTrackMappings(ctx context.Context, id int32) ([]models.TrackMapping, error)

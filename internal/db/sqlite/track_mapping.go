@@ -31,6 +31,13 @@ func (s *Sqlite) MapTrack(ctx context.Context, fromID, toID int32) error {
 		return db.ErrNotFound
 	}
 
+	if err := insertTrackMapping(ctx, tx, fromID, toID); err != nil {
+		return err
+	}
+	return tx.Commit()
+}
+
+func insertTrackMapping(ctx context.Context, tx *sql.Tx, fromID, toID int32) error {
 	// Keep each group flat, with any number of tracks pointing to one primary.
 	var conflict bool
 	if err := tx.QueryRowContext(ctx, `
@@ -52,7 +59,7 @@ func (s *Sqlite) MapTrack(ctx context.Context, fromID, toID int32) error {
 	`, fromID, toID); err != nil {
 		return fmt.Errorf("MapTrack: insert: %w", err)
 	}
-	return tx.Commit()
+	return nil
 }
 
 func (s *Sqlite) UnmapTrack(ctx context.Context, fromID, toID int32) error {

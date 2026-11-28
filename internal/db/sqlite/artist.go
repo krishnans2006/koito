@@ -121,21 +121,9 @@ func (s *Sqlite) SaveArtist(ctx context.Context, opts db.SaveArtistOpts) (*model
 	}
 	defer tx.Rollback()
 
-	res, err := tx.ExecContext(ctx,
-		`INSERT INTO artists (musicbrainz_id, image, image_source) VALUES (?,?,?)`,
-		nullableUUID(&opts.MusicBrainzID), nullableUUID(&opts.Image),
-		sql.NullString{String: opts.ImageSrc, Valid: opts.ImageSrc != ""},
-	)
+	id, err := insertArtist(ctx, tx, opts)
 	if err != nil {
-		return nil, fmt.Errorf("SaveArtist: insert: %w", err)
-	}
-	id64, _ := res.LastInsertId()
-	id := int32(id64)
-
-	if _, err := tx.ExecContext(ctx,
-		`INSERT INTO artist_aliases (artist_id, alias, source, is_primary) VALUES (?,?,?,1)`,
-		id, opts.Name, "Canonical"); err != nil {
-		return nil, fmt.Errorf("SaveArtist: canonical alias: %w", err)
+		return nil, err
 	}
 
 	if err := tx.Commit(); err != nil {
@@ -159,6 +147,30 @@ func (s *Sqlite) SaveArtist(ctx context.Context, opts db.SaveArtistOpts) (*model
 		artist.Aliases = opts.Aliases
 	}
 	return artist, nil
+}
+
+func insertArtist(ctx context.Context, tx *sql.Tx, opts db.SaveArtistOpts) (int32, error) {
+	res, err := tx.ExecContext(ctx,
+		`INSERT INTO artists (musicbrainz_id, image, image_source) VALUES (?,?,?)`,
+		nullableUUID(&opts.MusicBrainzID), nullableUUID(&opts.Image),
+		sql.NullString{String: opts.ImageSrc, Valid: opts.ImageSrc != ""},
+	)
+	if err != nil {
+		return 0, fmt.Errorf("SaveArtist: insert: %w", err)
+	}
+	id64, err := res.LastInsertId()
+	if err != nil {
+		return 0, fmt.Errorf("SaveArtist: inserted ID: %w", err)
+	}
+	id := int32(id64)
+
+	if _, err := tx.ExecContext(ctx,
+		`INSERT INTO artist_aliases (artist_id, alias, source, is_primary) VALUES (?,?,?,1)`,
+		id, opts.Name, "Canonical"); err != nil {
+		return 0, fmt.Errorf("SaveArtist: canonical alias: %w", err)
+	}
+
+	return id, nil
 }
 
 func (s *Sqlite) SaveArtistAliases(ctx context.Context, id int32, aliases []string, source string) error {

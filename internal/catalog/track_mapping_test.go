@@ -8,6 +8,7 @@ import (
 	"github.com/gabehf/koito/internal/catalog"
 	"github.com/gabehf/koito/internal/db"
 	"github.com/gabehf/koito/internal/mbz"
+	"github.com/google/uuid"
 	"github.com/stretchr/testify/require"
 )
 
@@ -127,4 +128,43 @@ func TestTrackMappingPreservesOriginalScrobbles(t *testing.T) {
 	require.NoError(t, err)
 	require.Len(t, mappings, 1)
 	require.Equal(t, third, mappings[0].TrackID)
+}
+
+func TestPrimaryTrackWithSameTitlePreservesMatching(t *testing.T) {
+	store := newTestDB()
+	ctx := context.Background()
+	t.Cleanup(func() { store.Close(ctx) })
+
+	opts := catalog.SubmitListenOpts{
+		MbzCaller:    &mbz.MbzErrorCaller{},
+		Artist:       "Test Artist",
+		ArtistNames:  []string{"Test Artist"},
+		ReleaseTitle: "Test Album",
+		TrackTitle:   "Love Story",
+		Time:         time.Now().Add(-time.Hour),
+		UserID:       1,
+	}
+	require.NoError(t, catalog.SubmitListen(ctx, store, opts))
+
+	var sourceID int32
+	require.NoError(t, store.QueryRow(`SELECT track_id FROM listens`).Scan(&sourceID))
+	primaryID, err := store.CreatePrimaryTrack(ctx, sourceID, db.CreatePrimaryTrackOpts{
+		Title: opts.TrackTitle, RecordingMbzID: uuid.New(),
+	})
+	require.NoError(t, err)
+
+	opts.Time = opts.Time.Add(time.Second)
+	require.NoError(t, catalog.SubmitListen(ctx, store, opts))
+	source, err := store.GetTrack(ctx, db.GetTrackOpts{ID: sourceID})
+	require.NoError(t, err)
+	primary, err := store.GetTrack(ctx, db.GetTrackOpts{ID: primaryID})
+	require.NoError(t, err)
+	require.Equal(t, source.AlbumID, primary.AlbumID)
+	require.Equal(t, source.Artists, primary.Artists)
+	require.EqualValues(t, 2, primary.ListenCount)
+
+	require.NoError(t, store.UnmapTrack(ctx, sourceID, primaryID))
+	source, err = store.GetTrack(ctx, db.GetTrackOpts{ID: sourceID})
+	require.NoError(t, err)
+	require.EqualValues(t, 2, source.ListenCount)
 }

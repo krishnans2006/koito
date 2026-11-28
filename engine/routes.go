@@ -115,6 +115,7 @@ func bindRoutes(
 			r.Delete("/track/{id}/artists/{artist_id}", handlers.DeleteTrackArtistHandler(db))
 			r.Post("/track/{id}/merge", handlers.MergeTracksHandler(db))
 			r.Post("/track/{id}/mappings", handlers.MapTrackHandler(db))
+			r.Post("/track/{id}/mappings/primary", handlers.CreatePrimaryTrackHandler(db))
 			r.Delete("/track/{id}/mappings/{track_id}", handlers.UnmapTrackHandler(db))
 			r.Post("/track/{id}/aliases", handlers.CreateTrackAliasHandler(db))
 			r.Post("/track/{id}/artists", handlers.AddTrackArtistsHandler(db))

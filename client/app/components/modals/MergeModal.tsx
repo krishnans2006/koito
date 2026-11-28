@@ -14,6 +14,7 @@ import type {
 import { Link, useNavigate } from "react-router";
 import SubHeader from "../primitives/SubHeader";
 import { AsyncButton } from "../AsyncButton";
+import CreatePrimaryTrackForm from "./CreatePrimaryTrackForm";
 
 interface Props {
   onClose: () => void;
@@ -36,6 +37,7 @@ export default function MergeModal(props: Props) {
   const [replaceImage, setReplaceImage] = useState(false);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | undefined>();
+  const [creatingPrimary, setCreatingPrimary] = useState(false);
   const navigate = useNavigate();
   const isMapping = props.mappings !== undefined;
   const action = isMapping ? "Map" : "Merge";
@@ -98,6 +100,19 @@ export default function MergeModal(props: Props) {
     };
   }, [deferredQuery, props.type, props.currentId, props.mergeCleanerFunc]);
 
+  if (creatingPrimary) {
+    return (
+      <Modal isOpen onClose={props.onClose}>
+        <SubHeader>Create primary track</SubHeader>
+        <CreatePrimaryTrackForm
+          sourceId={props.currentId}
+          title={props.currentTitle}
+          onCancel={() => setCreatingPrimary(false)}
+        />
+      </Modal>
+    );
+  }
+
   return (
     <Modal isOpen onClose={props.onClose}>
       <SubHeader>{action} {props.type}s</SubHeader>
@@ -158,6 +173,16 @@ export default function MergeModal(props: Props) {
           </div>
         ) : null}
       </div>
+      {isMapping && !primary && (
+        <button
+          type="button"
+          className="mt-4 underline"
+          disabled={loading}
+          onClick={() => setCreatingPrimary(true)}
+        >
+          Create primary track
+        </button>
+      )}
       {primary && (
         <div className="mt-5">
           <SubHeader>
