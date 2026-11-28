@@ -2,6 +2,7 @@ package sqlite
 
 import (
 	"context"
+	"database/sql"
 	"errors"
 	"fmt"
 	"time"
@@ -22,7 +23,7 @@ func (s *Sqlite) GetInterest(ctx context.Context, opts db.GetInterestOpts) ([]db
 	switch {
 	case opts.ArtistID != 0:
 		query = `
-			SELECT l.listened_at FROM listens l
+			SELECT l.listened_at FROM mapped_listens l
 			JOIN tracks t ON t.id = l.track_id
 			JOIN artist_tracks at2 ON at2.track_id = t.id
 			WHERE at2.artist_id = ?
@@ -30,15 +31,15 @@ func (s *Sqlite) GetInterest(ctx context.Context, opts db.GetInterestOpts) ([]db
 		arg = opts.ArtistID
 	case opts.AlbumID != 0:
 		query = `
-			SELECT l.listened_at FROM listens l
+			SELECT l.listened_at FROM mapped_listens l
 			JOIN tracks t ON t.id = l.track_id
 			WHERE t.release_id = ?
 			ORDER BY l.listened_at`
 		arg = opts.AlbumID
 	case opts.TrackID != 0:
 		query = `
-			SELECT listened_at FROM listens WHERE track_id = ? ORDER BY listened_at`
-		arg = opts.TrackID
+			SELECT listened_at FROM mapped_listens WHERE track_id = ` + primaryTrackID + ` ORDER BY listened_at`
+		arg = sql.Named("track_id", opts.TrackID)
 	default:
 		return nil, errors.New("GetInterest: artist id, album id, or track id must be provided")
 	}

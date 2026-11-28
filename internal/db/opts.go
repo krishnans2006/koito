@@ -24,11 +24,12 @@ type GetArtistOpts struct {
 }
 
 type GetTrackOpts struct {
-	ID            int32
-	MusicBrainzID uuid.UUID
-	Title         string
-	ReleaseID     int32
-	ArtistIDs     []int32
+	ID             int32
+	ResolveMapping bool
+	MusicBrainzID  uuid.UUID
+	Title          string
+	ReleaseID      int32
+	ArtistIDs      []int32
 }
 
 type SaveTrackOpts struct {

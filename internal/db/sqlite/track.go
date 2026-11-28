@@ -38,18 +38,25 @@ func (s *Sqlite) GetTrack(ctx context.Context, opts db.GetTrackOpts) (*models.Tr
 		opts.ID = id
 	}
 
-	return s.getTrackByID(ctx, opts.ID)
+	return s.getTrackByID(ctx, opts.ID, opts.ResolveMapping)
 }
 
-func (s *Sqlite) getTrackByID(ctx context.Context, id int32) (*models.Track, error) {
+func (s *Sqlite) getTrackByID(ctx context.Context, id int32, resolveMapping bool) (*models.Track, error) {
+	trackID := ":track_id"
+	if resolveMapping {
+		trackID = primaryTrackID
+	}
+
 	var track models.Track
 	var mbzID, image sql.NullString
+	var primaryID int32
 	err := s.db.QueryRowContext(ctx, `
-		SELECT t.id, t.musicbrainz_id, t.duration, t.release_id, t.title, r.image
+		SELECT t.id, t.musicbrainz_id, t.duration, t.release_id, t.title, r.image, COALESCE(m.primary_track_id, t.id)
 		FROM tracks_with_title t
 		JOIN releases r ON t.release_id = r.id
-		WHERE t.id = ? LIMIT 1`, id).
-		Scan(&track.ID, &mbzID, &track.Duration, &track.AlbumID, &track.Title, &image)
+		LEFT JOIN track_mappings m ON m.track_id = t.id
+		WHERE t.id = `+trackID+` LIMIT 1`, sql.Named("track_id", id)).
+		Scan(&track.ID, &mbzID, &track.Duration, &track.AlbumID, &track.Title, &image, &primaryID)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, fmt.Errorf("getTrackByID: %w", db.ErrNotFound)
 	}
@@ -59,37 +66,26 @@ func (s *Sqlite) getTrackByID(ctx context.Context, id int32) (*models.Track, err
 	track.MbzID = parseNullableUUID(mbzID)
 	track.Image = catalog.BuildImageList(parseNullableUUID(image))
 
-	artists, err := s.artistsForTrack(ctx, id)
+	artists, err := s.artistsForTrack(ctx, track.ID)
 	if err != nil {
 		return nil, fmt.Errorf("getTrackByID: artists: %w", err)
 	}
 	track.Artists = artists
 
-	var listenCount int64
-	s.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM listens WHERE track_id = ?`, id).Scan(&listenCount)
-	track.ListenCount = listenCount
-
-	var timeListened int64
-	s.db.QueryRowContext(ctx, `
-		SELECT COALESCE(SUM(t.duration), 0) FROM listens l JOIN tracks t ON l.track_id = t.id WHERE t.id = ?`,
-		id).Scan(&timeListened)
-	track.TimeListened = timeListened
-
-	var firstListenUnix int64
-	err = s.db.QueryRowContext(ctx,
-		`SELECT listened_at FROM listens WHERE track_id = ? ORDER BY listened_at ASC LIMIT 1`, id).
-		Scan(&firstListenUnix)
-	if err != nil && !errors.Is(err, sql.ErrNoRows) {
-		return nil, fmt.Errorf("getTrackByID: first listen: %w", err)
+	err = s.db.QueryRowContext(ctx, `
+		SELECT COUNT(*), COALESCE(SUM(duration), 0), COALESCE(MIN(listened_at), 0)
+		FROM mapped_listens WHERE track_id = ?`, primaryID).
+		Scan(&track.ListenCount, &track.TimeListened, &track.FirstListen)
+	if err != nil {
+		return nil, fmt.Errorf("getTrackByID: listen stats: %w", err)
 	}
-	track.FirstListen = firstListenUnix
 
 	var rank int64
 	s.db.QueryRowContext(ctx, `
 		SELECT rank FROM (
 			SELECT track_id, RANK() OVER (ORDER BY COUNT(*) DESC) AS rank
-			FROM listens GROUP BY track_id
-		) WHERE track_id = ?`, id).Scan(&rank)
+			FROM mapped_listens GROUP BY track_id
+		) WHERE track_id = ?`, primaryID).Scan(&rank)
 	track.AllTimeRank = rank
 
 	return &track, nil
@@ -436,7 +432,7 @@ func (s *Sqlite) GetTopTracksPaginated(ctx context.Context, opts db.GetItemsOpts
 		query := `
 			WITH TrackCounts AS (
 				SELECT l.track_id, COUNT(*) AS listen_count
-				FROM listens l
+				FROM mapped_listens l
 				JOIN tracks t ON l.track_id = t.id
 				WHERE l.listened_at BETWEEN ? AND ? AND t.release_id = ?
 				GROUP BY l.track_id
@@ -461,7 +457,7 @@ func (s *Sqlite) GetTopTracksPaginated(ctx context.Context, opts db.GetItemsOpts
 		query := `
 			WITH TrackCounts AS (
 				SELECT l.track_id, COUNT(*) AS listen_count
-				FROM listens l
+				FROM mapped_listens l
 				JOIN artist_tracks at2 ON l.track_id = at2.track_id
 				WHERE l.listened_at BETWEEN ? AND ? AND at2.artist_id = ?
 				GROUP BY l.track_id
@@ -486,7 +482,7 @@ func (s *Sqlite) GetTopTracksPaginated(ctx context.Context, opts db.GetItemsOpts
 		query := `
 			WITH TrackCounts AS (
 				SELECT track_id, COUNT(*) AS listen_count
-				FROM listens
+				FROM mapped_listens
 				WHERE listened_at BETWEEN ? AND ?
 				GROUP BY track_id
 			),
@@ -530,18 +526,20 @@ func (s *Sqlite) GetTopTracksPaginated(ctx context.Context, opts db.GetItemsOpts
 		t.MbzID = parseNullableUUID(mbzID)
 		t.Image = catalog.BuildImageList(parseNullableUUID(image))
 
-		// N+1 Query (acceptable if volume is low, otherwise consider batching)
-		t.Artists, err = s.artistsForTrack(ctx, t.ID)
-		if err != nil {
-			return nil, err
-		}
-
 		item.Item = &t
 		tracks = append(tracks, item)
 	}
 
 	if err := rows.Err(); err != nil {
 		return nil, err
+	}
+
+	// Fetch artists after the result set has released its connection.
+	for _, track := range tracks {
+		track.Item.Artists, err = s.artistsForTrack(ctx, track.Item.ID)
+		if err != nil {
+			return nil, err
+		}
 	}
 
 	return &db.PaginatedResponse[db.RankedItem[*models.Track]]{
@@ -559,6 +557,17 @@ func (s *Sqlite) MergeTracks(ctx context.Context, fromId, toId int32) error {
 		return fmt.Errorf("MergeTracks: BeginTx: %w", err)
 	}
 	defer tx.Rollback()
+
+	var mapped bool
+	if err := tx.QueryRowContext(ctx, `
+		SELECT EXISTS (SELECT 1 FROM track_mappings
+		               WHERE track_id IN (?1, ?2) OR primary_track_id = ?1)
+	`, fromId, toId).Scan(&mapped); err != nil {
+		return err
+	}
+	if mapped {
+		return db.ErrTrackMappingConflict
+	}
 
 	// check if tracks are in different releases
 	var fromRelease, toRelease int32
@@ -604,7 +613,7 @@ func (s *Sqlite) CountTracks(ctx context.Context, timeframe db.Timeframe) (int64
 	t1, t2 := db.TimeframeToTimeRange(timeframe)
 	var count int64
 	err := s.db.QueryRowContext(ctx,
-		`SELECT COUNT(DISTINCT track_id) FROM listens WHERE listened_at BETWEEN ? AND ?`,
+		`SELECT COUNT(DISTINCT track_id) FROM mapped_listens WHERE listened_at BETWEEN ? AND ?`,
 		t1.Unix(), t2.Unix()).Scan(&count)
 	return count, err
 }
@@ -614,7 +623,7 @@ func (s *Sqlite) CountNewTracks(ctx context.Context, timeframe db.Timeframe) (in
 	var count int64
 	err := s.db.QueryRowContext(ctx, `
 		SELECT COUNT(*) FROM (
-			SELECT track_id FROM listens
+			SELECT track_id FROM mapped_listens
 			GROUP BY track_id
 			HAVING MIN(listened_at) BETWEEN ? AND ?
 		)`,
@@ -622,15 +631,16 @@ func (s *Sqlite) CountNewTracks(ctx context.Context, timeframe db.Timeframe) (in
 	return count, err
 }
 
-func (s *Sqlite) SearchTracks(ctx context.Context, q string) ([]*models.Track, error) {
+func (s *Sqlite) SearchTracks(ctx context.Context, q string, original bool) ([]*models.Track, error) {
 	rows, err := s.db.QueryContext(ctx, `
 		SELECT DISTINCT t.id, t.title, t.musicbrainz_id, t.release_id, r.image
 		FROM track_aliases ta
-		JOIN tracks_with_title t ON ta.track_id = t.id
+		LEFT JOIN track_mappings m ON NOT ? AND m.track_id = ta.track_id
+		JOIN tracks_with_title t ON t.id = COALESCE(m.primary_track_id, ta.track_id)
 		JOIN releases r ON t.release_id = r.id
 		WHERE ta.alias LIKE ? OR ta.alias LIKE ?
 		LIMIT 50`,
-		q+"%", "%"+q+"%",
+		original, q+"%", "%"+q+"%",
 	)
 	if err != nil {
 		return nil, fmt.Errorf("SearchTracks: %w", err)

@@ -373,6 +373,52 @@ func TestMerge(t *testing.T) {
 	truncateTestData(t)
 }
 
+func TestMapTracks(t *testing.T) {
+	truncateTestData(t)
+	t.Cleanup(func() { truncateTestData(t) })
+	doSubmitListens(t)
+
+	const mappingsURL = "/apis/web/v1/track/2/mappings"
+	resp, err := makeAuthRequest(t, "", http.MethodPost, mappingsURL, strings.NewReader(`{"track_id":1}`))
+	require.NoError(t, err)
+	resp.Body.Close()
+	require.Equal(t, http.StatusUnauthorized, resp.StatusCode)
+
+	resp, err = makeAuthRequest(t, session, http.MethodPost, mappingsURL, strings.NewReader(`{"track_id":1}`))
+	require.NoError(t, err)
+	resp.Body.Close()
+	require.Equal(t, http.StatusNoContent, resp.StatusCode)
+
+	resp, err = http.Get(host() + mappingsURL)
+	require.NoError(t, err)
+	require.Equal(t, http.StatusOK, resp.StatusCode)
+	var mappings []models.TrackMapping
+	err = json.NewDecoder(resp.Body).Decode(&mappings)
+	resp.Body.Close()
+	require.NoError(t, err)
+	require.Len(t, mappings, 1)
+	require.EqualValues(t, 1, mappings[0].TrackID)
+	require.EqualValues(t, 2, mappings[0].PrimaryTrackID)
+
+	checkTrackCount := func(want int64) {
+		t.Helper()
+		resp, err := http.Get(host() + "/apis/web/v1/track/2")
+		require.NoError(t, err)
+		defer resp.Body.Close()
+		require.Equal(t, http.StatusOK, resp.StatusCode)
+		var track models.Track
+		require.NoError(t, json.NewDecoder(resp.Body).Decode(&track))
+		require.Equal(t, want, track.ListenCount)
+	}
+	checkTrackCount(2)
+
+	resp, err = makeAuthRequest(t, session, http.MethodDelete, mappingsURL+"/1", nil)
+	require.NoError(t, err)
+	resp.Body.Close()
+	require.Equal(t, http.StatusNoContent, resp.StatusCode)
+	checkTrackCount(1)
+}
+
 func TestMerge_ConflictingListens(t *testing.T) {
 	truncateTestData(t)
 	t.Run("Submit Listens For Merge Conflict", doSubmitListensForMergeConflict)

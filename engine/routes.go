@@ -54,7 +54,8 @@ func bindRoutes(
 			r.Get("/track/{id}", handlers.GetTrackHandler(db))                   // done
 			r.Get("/track/{id}/artists", handlers.GetArtistsForTrackHandler(db)) // done
 			r.Get("/track/{id}/aliases", handlers.GetTrackAliasesHandler(db))    // done
-			r.Get("/track/{id}/interest", handlers.GetTrackInterestHandler(db))  // done
+			r.Get("/track/{id}/mappings", handlers.GetTrackMappingsHandler(db))
+			r.Get("/track/{id}/interest", handlers.GetTrackInterestHandler(db)) // done
 
 			r.Get("/top/tracks", handlers.GetTopTracksHandler(db))
 			r.Get("/top/albums", handlers.GetTopAlbumsHandler(db))
@@ -113,6 +114,8 @@ func bindRoutes(
 			r.Delete("/track/{id}/aliases", handlers.DeleteTrackAliasHandler(db))
 			r.Delete("/track/{id}/artists/{artist_id}", handlers.DeleteTrackArtistHandler(db))
 			r.Post("/track/{id}/merge", handlers.MergeTracksHandler(db))
+			r.Post("/track/{id}/mappings", handlers.MapTrackHandler(db))
+			r.Delete("/track/{id}/mappings/{track_id}", handlers.UnmapTrackHandler(db))
 			r.Post("/track/{id}/aliases", handlers.CreateTrackAliasHandler(db))
 			r.Post("/track/{id}/artists", handlers.AddTrackArtistsHandler(db))
 			r.Patch("/track/{id}", handlers.UpdateTrackHandler(db))

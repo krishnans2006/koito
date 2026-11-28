@@ -65,9 +65,10 @@ async function getTopAlbums(
   return handleJson<PaginatedResponse<Ranked<Album>>>(r);
 }
 
-function search(q: string): Promise<SearchResponse> {
-  q = encodeURIComponent(q);
-  return fetch(`/apis/web/v1/search?q=${q}`).then(
+function search(q: string, originalTracks = false): Promise<SearchResponse> {
+  const query = new URLSearchParams({ q });
+  if (originalTracks) query.set("original_tracks", "true");
+  return fetch(`/apis/web/v1/search?${query}`).then(
     (r) => r.json() as Promise<SearchResponse>,
   );
 }
@@ -93,6 +94,21 @@ function mergeTracks(from: number, to: number): Promise<Response> {
   return fetch(`/apis/web/v1/track/${to}/merge`, {
     method: "POST",
     body: JSON.stringify({ merge_from_id: from }),
+  });
+}
+function getTrackMappings(trackId: number): Promise<TrackMapping[]> {
+  return apiFetch<TrackMapping[]>(`/apis/web/v1/track/${trackId}/mappings`);
+}
+function mapTrack(from: number, to: number): Promise<Response> {
+  return fetch(`/apis/web/v1/track/${to}/mappings`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ track_id: from }),
+  });
+}
+function unmapTrack(from: number, to: number): Promise<Response> {
+  return fetch(`/apis/web/v1/track/${to}/mappings/${from}`, {
+    method: "DELETE",
   });
 }
 function mergeAlbums(
@@ -269,11 +285,15 @@ function getAlbum(id: number): Promise<Album> {
   );
 }
 
+function listenKey(listen: Listen): string {
+  return `${listen.original_track_id ?? listen.track.id}:${listen.time}`;
+}
+
 function deleteListen(listen: Listen): Promise<Response> {
   const ms = new Date(listen.time).getTime();
   const unix = Math.floor(ms / 1000);
   return fetch(
-    `/apis/web/v1/listens?track_id=${listen.track.id}&unix=${unix}`,
+    `/apis/web/v1/listens?track_id=${listen.original_track_id ?? listen.track.id}&unix=${unix}`,
     {
       method: "DELETE",
     },
@@ -293,6 +313,9 @@ export {
   search,
   replaceImage,
   mergeTracks,
+  getTrackMappings,
+  mapTrack,
+  unmapTrack,
   mergeAlbums,
   mergeArtists,
   imageUrl,
@@ -311,6 +334,7 @@ export {
   deleteApiKey,
   updateApiKeyLabel,
   deleteListen,
+  listenKey,
   getAlbum,
   getExport,
   submitListen,
@@ -322,6 +346,12 @@ type ImageList = {
   medium: string;
   large: string;
   xl: string;
+};
+type TrackMapping = {
+  track_id: number;
+  track_title: string;
+  primary_track_id: number;
+  primary_track_title: string;
 };
 type Track = {
   id: number;
@@ -372,6 +402,7 @@ type Alias = {
   is_primary: boolean;
 };
 type Listen = {
+  original_track_id?: number;
   time: string;
   track: SimpleTrack;
 };
@@ -463,6 +494,7 @@ export type {
   getActivityArgs,
   getInterestArgs,
   Track,
+  TrackMapping,
   Artist,
   Album,
   Listen,

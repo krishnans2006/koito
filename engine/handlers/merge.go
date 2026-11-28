@@ -1,6 +1,7 @@
 package handlers
 
 import (
+	"errors"
 	"net/http"
 
 	"github.com/gabehf/koito/internal/db"
@@ -119,6 +120,10 @@ func MergeTracksHandler(store db.TrackStore) http.HandlerFunc {
 		l.Debug().Msgf("MergeTracksHandler: Merging tracks from ID %d to ID %d", body.MergeFromID, toId)
 
 		err = store.MergeTracks(r.Context(), body.MergeFromID, toId)
+		if errors.Is(err, db.ErrTrackMappingConflict) {
+			utils.WriteError(w, "remove the track mappings before merging these tracks", http.StatusConflict)
+			return
+		}
 		if err != nil {
 			l.Err(err).Msg("MergeTracksHandler: Failed to merge tracks")
 			utils.WriteError(w, "Failed to merge tracks: "+err.Error(), http.StatusInternalServerError)

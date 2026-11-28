@@ -1,8 +1,13 @@
 import React, { useEffect, useState } from "react";
 import { average } from "color.js";
-import { type ImageList, type SearchResponse } from "api/api";
+import {
+  mapTrack,
+  type ImageList,
+  type SearchResponse,
+  type TrackMapping,
+} from "api/api";
 import ImageDropHandler from "~/components/ImageDropHandler";
-import { Edit, ImageIcon, Merge, Plus, Trash } from "lucide-react";
+import { Edit, ImageIcon, Link2, Merge, Plus, Trash } from "lucide-react";
 import { useAppContext } from "~/providers/AppProvider";
 import MergeModal from "~/components/modals/MergeModal";
 import ImageReplaceModal from "~/components/modals/ImageReplaceModal";
@@ -36,6 +41,7 @@ interface Props {
   firstListen: number; // unix
   imgItemId: number;
   mergeFunc: MergeFunc;
+  trackMappings?: TrackMapping[];
   mergeCleanerFunc: MergeSearchCleanerFunc;
   children: React.ReactNode;
   subContent: React.ReactNode;
@@ -43,7 +49,7 @@ interface Props {
 
 export default function MediaLayout(props: Props) {
   const [bgColor, setBgColor] = useState<string>("(--color-bg)");
-  const [mergeModalOpen, setMergeModalOpen] = useState(false);
+  const [itemAction, setItemAction] = useState<"merge" | "map" | null>(null);
   const [deleteModalOpen, setDeleteModalOpen] = useState(false);
   const [imageModalOpen, setImageModalOpen] = useState(false);
   const [renameModalOpen, setRenameModalOpen] = useState(false);
@@ -195,13 +201,25 @@ export default function MediaLayout(props: Props) {
                 <button
                   title="Merge Items"
                   className="hover:cursor-pointer"
-                  onClick={() => setMergeModalOpen(true)}
+                  onClick={() => setItemAction("merge")}
                 >
                   <Merge
                     size={iconSize}
                     className="hover:stroke-(--color-fg-secondary)"
                   />
                 </button>
+                {props.trackMappings && (
+                  <button
+                    title="Map Tracks"
+                    className="hover:cursor-pointer"
+                    onClick={() => setItemAction("map")}
+                  >
+                    <Link2
+                      size={iconSize}
+                      className="hover:stroke-(--color-fg-secondary)"
+                    />
+                  </button>
+                )}
                 <button
                   title="Delete Item"
                   className="hover:cursor-pointer"
@@ -225,15 +243,18 @@ export default function MediaLayout(props: Props) {
                   musicbrainzId={props.musicbrainzId}
                   type={props.type === "Track" ? "Album" : props.type}
                 />
-                <MergeModal
-                  currentTitle={props.title}
-                  mergeFunc={props.mergeFunc}
-                  mergeCleanerFunc={props.mergeCleanerFunc}
-                  type={props.type}
-                  currentId={props.id}
-                  open={mergeModalOpen}
-                  setOpen={setMergeModalOpen}
-                />
+                {itemAction && (
+                  <MergeModal
+                    key={`${props.id}-${itemAction}`}
+                    currentTitle={props.title}
+                    mergeFunc={itemAction === "map" ? mapTrack : props.mergeFunc}
+                    mappings={itemAction === "map" ? props.trackMappings : undefined}
+                    mergeCleanerFunc={props.mergeCleanerFunc}
+                    type={props.type}
+                    currentId={props.id}
+                    onClose={() => setItemAction(null)}
+                  />
+                )}
                 <DeleteModal
                   open={deleteModalOpen}
                   setOpen={setDeleteModalOpen}
