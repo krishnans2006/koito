@@ -3,6 +3,7 @@ import { useQuery } from "@tanstack/react-query";
 import {
   apiFetch,
   deleteListen,
+  listenKey,
   type Listen,
   type NowPlaying,
   type PaginatedResponse,
@@ -61,8 +62,9 @@ export default function LastPlays(props: Props) {
     try {
       const res = await deleteListen(listen);
       if (res.ok || (res.status >= 200 && res.status < 300)) {
+        const key = listenKey(listen);
         setItems((prev) =>
-          (prev ?? data.items).filter((i) => i.time !== listen.time),
+          (prev ?? data.items).filter((item) => listenKey(item) !== key),
         );
       } else {
         console.error("Failed to delete listen:", res.status);

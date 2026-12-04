@@ -81,20 +81,20 @@ func (s *Sqlite) getAlbumByID(ctx context.Context, id int32) (*models.Album, err
 
 	var listenCount int64
 	s.db.QueryRowContext(ctx, `
-		SELECT COUNT(*) FROM listens l JOIN tracks t ON l.track_id = t.id WHERE t.release_id = ?`,
+		SELECT COUNT(*) FROM mapped_listens l JOIN tracks t ON l.track_id = t.id WHERE t.release_id = ?`,
 		id).Scan(&listenCount)
 	ret.ListenCount = listenCount
 
 	var timeListened int64
 	s.db.QueryRowContext(ctx, `
-		SELECT COALESCE(SUM(t.duration), 0)
-		FROM listens l JOIN tracks t ON l.track_id = t.id WHERE t.release_id = ?`,
+		SELECT COALESCE(SUM(l.duration), 0)
+		FROM mapped_listens l JOIN tracks t ON l.track_id = t.id WHERE t.release_id = ?`,
 		id).Scan(&timeListened)
 	ret.TimeListened = timeListened
 
 	var firstListenUnix int64
 	err = s.db.QueryRowContext(ctx, `
-		SELECT l.listened_at FROM listens l JOIN tracks t ON l.track_id = t.id
+		SELECT l.listened_at FROM mapped_listens l JOIN tracks t ON l.track_id = t.id
 		WHERE t.release_id = ? ORDER BY l.listened_at ASC LIMIT 1`, id).Scan(&firstListenUnix)
 	if err != nil && !errors.Is(err, sql.ErrNoRows) {
 		return nil, fmt.Errorf("getAlbumByID: first listen: %w", err)
@@ -106,7 +106,7 @@ func (s *Sqlite) getAlbumByID(ctx context.Context, id int32) (*models.Album, err
 		SELECT rank FROM (
 			SELECT t.release_id,
 			       RANK() OVER (ORDER BY COUNT(*) DESC) AS rank
-			FROM listens l JOIN tracks t ON l.track_id = t.id
+			FROM mapped_listens l JOIN tracks t ON l.track_id = t.id
 			GROUP BY t.release_id
 		) WHERE release_id = ?`, id).Scan(&rank)
 	ret.AllTimeRank = rank
@@ -168,38 +168,9 @@ func (s *Sqlite) SaveAlbum(ctx context.Context, opts db.SaveAlbumOpts) (*models.
 	}
 	defer tx.Rollback()
 
-	variousArtistsInt := 0
-	if opts.VariousArtists {
-		variousArtistsInt = 1
-	}
-	res, err := tx.ExecContext(ctx,
-		`INSERT INTO releases (musicbrainz_id, various_artists, image, image_source) VALUES (?,?,?,?)`,
-		nullableUUID(&opts.MusicBrainzID), variousArtistsInt,
-		nullableUUID(&opts.Image),
-		sql.NullString{String: opts.ImageSrc, Valid: opts.ImageSrc != ""},
-	)
+	id, err := insertAlbum(ctx, tx, opts)
 	if err != nil {
-		return nil, fmt.Errorf("SaveAlbum: insert: %w", err)
-	}
-	id64, _ := res.LastInsertId()
-	id := int32(id64)
-
-	for i, artistID := range opts.ArtistIDs {
-		isPrimary := 0
-		if i == 0 {
-			isPrimary = 1
-		}
-		if _, err := tx.ExecContext(ctx,
-			`INSERT OR IGNORE INTO artist_releases (artist_id, release_id, is_primary) VALUES (?,?,?)`,
-			artistID, id, isPrimary); err != nil {
-			return nil, fmt.Errorf("SaveAlbum: associate artist: %w", err)
-		}
-	}
-
-	if _, err := tx.ExecContext(ctx,
-		`INSERT INTO release_aliases (release_id, alias, source, is_primary) VALUES (?,?,?,1)`,
-		id, opts.Title, "Canonical"); err != nil {
-		return nil, fmt.Errorf("SaveAlbum: canonical alias: %w", err)
+		return nil, err
 	}
 
 	if err := tx.Commit(); err != nil {
@@ -224,6 +195,47 @@ func (s *Sqlite) SaveAlbum(ctx context.Context, opts db.SaveAlbumOpts) (*models.
 		ret.Image = catalog.BuildImageList(&u)
 	}
 	return ret, nil
+}
+
+func insertAlbum(ctx context.Context, tx *sql.Tx, opts db.SaveAlbumOpts) (int32, error) {
+	variousArtistsInt := 0
+	if opts.VariousArtists {
+		variousArtistsInt = 1
+	}
+	res, err := tx.ExecContext(ctx,
+		`INSERT INTO releases (musicbrainz_id, various_artists, image, image_source) VALUES (?,?,?,?)`,
+		nullableUUID(&opts.MusicBrainzID), variousArtistsInt,
+		nullableUUID(&opts.Image),
+		sql.NullString{String: opts.ImageSrc, Valid: opts.ImageSrc != ""},
+	)
+	if err != nil {
+		return 0, fmt.Errorf("SaveAlbum: insert: %w", err)
+	}
+	id64, err := res.LastInsertId()
+	if err != nil {
+		return 0, fmt.Errorf("SaveAlbum: inserted ID: %w", err)
+	}
+	id := int32(id64)
+
+	for i, artistID := range opts.ArtistIDs {
+		isPrimary := 0
+		if i == 0 {
+			isPrimary = 1
+		}
+		if _, err := tx.ExecContext(ctx,
+			`INSERT OR IGNORE INTO artist_releases (artist_id, release_id, is_primary) VALUES (?,?,?)`,
+			artistID, id, isPrimary); err != nil {
+			return 0, fmt.Errorf("SaveAlbum: associate artist: %w", err)
+		}
+	}
+
+	if _, err := tx.ExecContext(ctx,
+		`INSERT INTO release_aliases (release_id, alias, source, is_primary) VALUES (?,?,?,1)`,
+		id, opts.Title, "Canonical"); err != nil {
+		return 0, fmt.Errorf("SaveAlbum: canonical alias: %w", err)
+	}
+
+	return id, nil
 }
 
 func (s *Sqlite) SaveAlbumAliases(ctx context.Context, id int32, aliases []string, source string) error {
@@ -414,7 +426,7 @@ func (s *Sqlite) GetTopAlbumsPaginated(ctx context.Context, opts db.GetItemsOpts
 		query := `
 			WITH AlbumCounts AS (
 				SELECT t.release_id, COUNT(*) AS listen_count
-				FROM listens l
+				FROM mapped_listens l
 				JOIN tracks t ON l.track_id = t.id
 				JOIN artist_releases ar ON t.release_id = ar.release_id
 				WHERE ar.artist_id = ? AND l.listened_at BETWEEN ? AND ?
@@ -438,7 +450,7 @@ func (s *Sqlite) GetTopAlbumsPaginated(ctx context.Context, opts db.GetItemsOpts
 		query := `
 			WITH AlbumCounts AS (
 				SELECT t.release_id, COUNT(*) AS listen_count
-				FROM listens l
+				FROM mapped_listens l
 				JOIN tracks t ON l.track_id = t.id
 				WHERE l.listened_at BETWEEN ? AND ?
 				GROUP BY t.release_id
@@ -601,7 +613,7 @@ func (s *Sqlite) CountAlbums(ctx context.Context, timeframe db.Timeframe) (int64
 	var count int64
 	err := s.db.QueryRowContext(ctx, `
 		SELECT COUNT(DISTINCT t.release_id)
-		FROM listens l JOIN tracks t ON l.track_id = t.id
+		FROM mapped_listens l JOIN tracks t ON l.track_id = t.id
 		WHERE l.listened_at BETWEEN ? AND ?`,
 		t1.Unix(), t2.Unix()).Scan(&count)
 	return count, err
@@ -612,7 +624,7 @@ func (s *Sqlite) CountNewAlbums(ctx context.Context, timeframe db.Timeframe) (in
 	var count int64
 	err := s.db.QueryRowContext(ctx, `
 		SELECT COUNT(*) FROM (
-			SELECT t.release_id FROM listens l JOIN tracks t ON l.track_id = t.id
+			SELECT t.release_id FROM mapped_listens l JOIN tracks t ON l.track_id = t.id
 			GROUP BY t.release_id
 			HAVING MIN(l.listened_at) BETWEEN ? AND ?
 		)`,

@@ -61,10 +61,17 @@ type TrackStore interface {
 	DeleteTrack(ctx context.Context, id int32) error
 	DeleteTrackAlias(ctx context.Context, id int32, alias string) error
 	MergeTracks(ctx context.Context, fromId, toId int32) error
-	SearchTracks(ctx context.Context, q string) ([]*models.Track, error)
+	SearchTracks(ctx context.Context, q string, original bool) ([]*models.Track, error)
 	CountTracks(ctx context.Context, timeframe Timeframe) (int64, error)
 	CountNewTracks(ctx context.Context, timeframe Timeframe) (int64, error)
 	AddArtistsToAlbum(ctx context.Context, opts AddArtistsToAlbumOpts) error
+}
+
+type TrackMappingStore interface {
+	CreatePrimaryTrack(ctx context.Context, sourceID int32, opts CreatePrimaryTrackOpts) (int32, error)
+	MapTrack(ctx context.Context, fromID, toID int32) error
+	UnmapTrack(ctx context.Context, fromID, toID int32) error
+	GetTrackMappings(ctx context.Context, id int32) ([]models.TrackMapping, error)
 }
 
 type ListenStore interface {
@@ -114,6 +121,7 @@ type DB interface {
 	ArtistStore
 	AlbumStore
 	TrackStore
+	TrackMappingStore
 	ListenStore
 	UserStore
 	ImageStore

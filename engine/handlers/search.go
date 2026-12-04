@@ -28,6 +28,7 @@ func SearchHandler(store searchStore) http.HandlerFunc {
 		ctx := r.Context()
 		l := logger.FromContext(ctx)
 		q := r.URL.Query().Get("q")
+		originalTracks := r.URL.Query().Get("original_tracks") == "true"
 
 		l.Debug().Msgf("SearchHandler: Received search with query: %s", r.URL.Query().Encode())
 
@@ -55,7 +56,7 @@ func SearchHandler(store searchStore) http.HandlerFunc {
 				albums = append(albums, album)
 			}
 
-			track, err := store.GetTrack(ctx, db.GetTrackOpts{ID: int32(id)})
+			track, err := store.GetTrack(ctx, db.GetTrackOpts{ID: int32(id), ResolveMapping: !originalTracks})
 			if err != nil {
 				l.Debug().Msg("No tracks found with id")
 			}
@@ -76,7 +77,7 @@ func SearchHandler(store searchStore) http.HandlerFunc {
 				utils.WriteError(w, "failed to search in database", http.StatusInternalServerError)
 				return
 			}
-			tracks, err = store.SearchTracks(ctx, q)
+			tracks, err = store.SearchTracks(ctx, q, originalTracks)
 			if err != nil {
 				l.Err(err).Msg("Failed to search for tracks")
 				utils.WriteError(w, "failed to search in database", http.StatusInternalServerError)

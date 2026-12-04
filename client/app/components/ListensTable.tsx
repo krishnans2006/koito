@@ -1,7 +1,7 @@
 // ListensTable.tsx
 import ArtistLinks from "./ArtistLinks";
 import Image from "./primitives/Image";
-import { type Listen, type NowPlaying } from "api/api";
+import { listenKey, type Listen, type NowPlaying } from "api/api";
 import { Link } from "react-router";
 import { timeSince } from "~/utils/utils";
 import { useAppContext } from "~/providers/AppProvider";
@@ -67,7 +67,7 @@ export default function ListensTable({
         )}
         {listens.map((item) => (
           <tr
-            key={`last_listen_${item.time}`}
+            key={listenKey(item)}
             className="group border-b border-(--color-bg-tertiary) relative last:border-b-0"
           >
             <td className={imgColSizeClasses}>

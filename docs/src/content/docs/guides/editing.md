@@ -16,7 +16,7 @@ The first option from the left is the edit menu. The edit menu lets you edit thi
 
 ![a menu showing editing options](../../../assets/edit_menu.png)
 
-In the alias manager section, we can add and remove aliases, as well as set an alias as "primary" to use it as the display name of the item. Koito uses aliases for not only the UI, but also for matching artists, albums, and tracks submitted to the scrobbler, and for searching. So if you are like me and listen to a lot of music from countries with non-latin script, adding aliases makes it easy to search for those items.
+In the alias manager section, we can add and remove aliases, as well as set an alias as "primary" to use it as the display name of the item. Secondary track aliases help you find a track in search. Track title matching during scrobble submission uses the primary title. Adding a track alias leaves the scrobbles on their original tracks.
 
 We can also add and remove artist associations, as well as update the MusicBrainz ID of the item. Note that MusicBrainz IDs for items must be unique among other items of the same type (artists, albums, and tracks).
 
@@ -30,6 +30,16 @@ The other way to replace images is using the Replace Image option, which is the 
 
 Note that you can only edit images on an artist or album page, as the image shown for a track is the same as the image of the album it belongs to.
 
+#### Mapping Tracks
+
+Open the **Map Tracks** button on the track you want to use as primary. Search for another version, select it, and click **Map Tracks**. You can reverse the direction before saving.
+
+If the primary track does not exist yet, open **Map Tracks** on the original track and choose **Create primary track**. Enter a title and optionally specify an album, artist credits, and MusicBrainz IDs. Leave album and artist fields blank to keep the original credits. Existing MusicBrainz IDs reuse the corresponding artist or album. The new track starts with no scrobbles of its own and can be selected as the primary for additional mappings.
+
+Koito groups existing and future scrobbles from the mapped track under the primary track in history, activity, and rankings. Each play keeps the duration and stored track of the version you listened to. The primary track supplies the displayed title, album, and artist credits for the group.
+
+To separate the tracks again, open **Map Tracks** and click **Unmap** next to the mapping. Both tracks and their original scrobbles are preserved. Remove a track's mappings before merging it into another track. A primary track can receive permanent merges and keep its mappings. Mappings are stored in the SQLite database. Koito's JSON scrobble export contains the original plays, so re-create the mappings after importing that export into another instance.
+
 #### Merging Items
 
 Koito allows you to merge two items, which means that all of that item's children (for artists: albums, tracks and listens; for albums: tracks and listens; etc.) will be assigned to a different item, and the old item will be deleted.
@@ -42,7 +52,7 @@ If we wanted to merge the other way, and only keep the romanized track, just cli
 
 If you are ever confused which item will be kept and which will be dissolved, just remember that by default, **the page you are on is the item that will be kept**.
 
-Once merged, we can see that all of the listen activity for Tsumugu has been asigned to 紡ぐ.
+Once merged, the stored listen activity for Tsumugu is assigned to 紡ぐ. Future scrobbles go through normal track matching and can recreate the old track.
 
 ![an activity heatmap showing more listens than were previously there](../../../assets/merged_activity.png)
 

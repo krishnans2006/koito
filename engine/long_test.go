@@ -373,6 +373,111 @@ func TestMerge(t *testing.T) {
 	truncateTestData(t)
 }
 
+func TestMapTracks(t *testing.T) {
+	truncateTestData(t)
+	t.Cleanup(func() { truncateTestData(t) })
+	doSubmitListens(t)
+
+	const mappingsURL = "/apis/web/v1/track/2/mappings"
+	resp, err := makeAuthRequest(t, "", http.MethodPost, mappingsURL, strings.NewReader(`{"track_id":1}`))
+	require.NoError(t, err)
+	resp.Body.Close()
+	require.Equal(t, http.StatusUnauthorized, resp.StatusCode)
+
+	resp, err = makeAuthRequest(t, session, http.MethodPost, mappingsURL, strings.NewReader(`{"track_id":1}`))
+	require.NoError(t, err)
+	resp.Body.Close()
+	require.Equal(t, http.StatusNoContent, resp.StatusCode)
+
+	resp, err = http.Get(host() + mappingsURL)
+	require.NoError(t, err)
+	require.Equal(t, http.StatusOK, resp.StatusCode)
+	var mappings []models.TrackMapping
+	err = json.NewDecoder(resp.Body).Decode(&mappings)
+	resp.Body.Close()
+	require.NoError(t, err)
+	require.Len(t, mappings, 1)
+	require.EqualValues(t, 1, mappings[0].TrackID)
+	require.EqualValues(t, 2, mappings[0].PrimaryTrackID)
+
+	checkTrackCount := func(want int64) {
+		t.Helper()
+		resp, err := http.Get(host() + "/apis/web/v1/track/2")
+		require.NoError(t, err)
+		defer resp.Body.Close()
+		require.Equal(t, http.StatusOK, resp.StatusCode)
+		var track models.Track
+		require.NoError(t, json.NewDecoder(resp.Body).Decode(&track))
+		require.Equal(t, want, track.ListenCount)
+	}
+	checkTrackCount(2)
+
+	resp, err = makeAuthRequest(t, session, http.MethodDelete, mappingsURL+"/1", nil)
+	require.NoError(t, err)
+	resp.Body.Close()
+	require.Equal(t, http.StatusNoContent, resp.StatusCode)
+	checkTrackCount(1)
+}
+
+func TestCreatePrimaryTrack(t *testing.T) {
+	truncateTestData(t)
+	t.Cleanup(func() { truncateTestData(t) })
+	doSubmitListens(t)
+
+	const body = `{
+		"title":"Love Story",
+		"mbid":"10000000-0000-4000-8000-000000000001",
+		"album":{"name":"New release","mbid":"10000000-0000-4000-8000-000000000002"},
+		"artists":[{"name":"New artist","mbid":"10000000-0000-4000-8000-000000000003"}]
+	}`
+	resp, err := makeAuthRequest(t, session, http.MethodPost, "/apis/web/v1/track/1/mappings/primary", strings.NewReader(body))
+	require.NoError(t, err)
+	defer resp.Body.Close()
+	require.Equal(t, http.StatusCreated, resp.StatusCode)
+
+	var primary struct{ ID int32 }
+	require.NoError(t, json.NewDecoder(resp.Body).Decode(&primary))
+	require.Positive(t, primary.ID)
+	path := fmt.Sprintf("/apis/web/v1/track/%d/mappings", primary.ID)
+	resp, err = makeAuthRequest(t, session, http.MethodPost, path, strings.NewReader(`{"track_id":2}`))
+	require.NoError(t, err)
+	resp.Body.Close()
+	require.Equal(t, http.StatusNoContent, resp.StatusCode)
+
+	ctx := context.Background()
+	track, err := store.GetTrack(ctx, db.GetTrackOpts{ID: primary.ID})
+	require.NoError(t, err)
+	require.Equal(t, "Love Story", track.Title)
+	require.Equal(t, "10000000-0000-4000-8000-000000000001", track.MbzID.String())
+	require.EqualValues(t, 2, track.ListenCount)
+	require.Len(t, track.Artists, 1)
+	require.Equal(t, "New artist", track.Artists[0].Name)
+	artist, err := store.GetArtist(ctx, db.GetArtistOpts{ID: track.Artists[0].ID})
+	require.NoError(t, err)
+	require.Equal(t, "10000000-0000-4000-8000-000000000003", artist.MbzID.String())
+	album, err := store.GetAlbum(ctx, db.GetAlbumOpts{ID: track.AlbumID})
+	require.NoError(t, err)
+	require.Equal(t, "New release", album.Title)
+	require.Equal(t, "10000000-0000-4000-8000-000000000002", album.MbzID.String())
+	rawCount, err := store.Count(`SELECT COUNT(*) FROM listens WHERE track_id = ?`, primary.ID)
+	require.NoError(t, err)
+	require.Zero(t, rawCount)
+
+	// A failed attempt leaves no new metadata behind.
+	resp, err = makeAuthRequest(t, session, http.MethodPost, "/apis/web/v1/track/1/mappings/primary",
+		strings.NewReader(`{"title":"Conflicting track","album":{"name":"Conflicting album"},"artists":[{"name":"Conflicting artist"}]}`))
+	require.NoError(t, err)
+	resp.Body.Close()
+	require.Equal(t, http.StatusConflict, resp.StatusCode)
+	_, err = store.GetArtist(ctx, db.GetArtistOpts{Name: "Conflicting artist"})
+	require.ErrorIs(t, err, db.ErrNotFound)
+
+	require.NoError(t, store.UnmapTrack(ctx, 1, primary.ID))
+	track, err = store.GetTrack(ctx, db.GetTrackOpts{ID: primary.ID})
+	require.NoError(t, err)
+	require.EqualValues(t, 1, track.ListenCount)
+}
+
 func TestMerge_ConflictingListens(t *testing.T) {
 	truncateTestData(t)
 	t.Run("Submit Listens For Merge Conflict", doSubmitListensForMergeConflict)

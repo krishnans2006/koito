@@ -1,6 +1,6 @@
 import ChartLayout from "./ChartLayout";
 import { Link, useLoaderData, type LoaderFunctionArgs } from "react-router";
-import { deleteListen, type Listen, type PaginatedResponse } from "api/api";
+import { deleteListen, listenKey, type Listen, type PaginatedResponse } from "api/api";
 import { timeSince } from "~/utils/utils";
 import ArtistLinks from "~/components/ArtistLinks";
 import { useState } from "react";
@@ -36,8 +36,9 @@ export default function Listens() {
     try {
       const res = await deleteListen(listen);
       if (res.ok || (res.status >= 200 && res.status < 300)) {
+        const key = listenKey(listen);
         setItems((prev) =>
-          (prev ?? initialData.items).filter((i) => i.time !== listen.time),
+          (prev ?? initialData.items).filter((item) => listenKey(item) !== key),
         );
       } else {
         console.error("Failed to delete listen:", res.status);

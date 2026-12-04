@@ -47,9 +47,10 @@ func (s *Sqlite) DeleteListen(ctx context.Context, trackId int32, listenedAt tim
 // both the count query and the artistsForTrack call would deadlock if
 // executed while the outer *sql.Rows is still holding the only connection.
 type listenRow struct {
-	listenedAt int64
-	trackID    int32
-	title      string
+	listenedAt      int64
+	trackID         int32
+	originalTrackID int32
+	title           string
 }
 
 func (s *Sqlite) GetListensPaginated(ctx context.Context, opts db.GetItemsOpts) (*db.PaginatedResponse[*models.Listen], error) {
@@ -65,16 +66,16 @@ func (s *Sqlite) GetListensPaginated(ctx context.Context, opts db.GetItemsOpts) 
 	switch {
 	case opts.TrackID > 0:
 		s.db.QueryRowContext(ctx,
-			`SELECT COUNT(*) FROM listens WHERE listened_at BETWEEN ? AND ? AND track_id = ?`,
-			t1.Unix(), t2.Unix(), opts.TrackID).Scan(&count)
+			`SELECT COUNT(*) FROM mapped_listens WHERE listened_at BETWEEN ? AND ? AND track_id = `+primaryTrackID,
+			t1.Unix(), t2.Unix(), sql.Named("track_id", opts.TrackID)).Scan(&count)
 	case opts.AlbumID > 0:
 		s.db.QueryRowContext(ctx, `
-			SELECT COUNT(*) FROM listens l JOIN tracks t ON l.track_id = t.id
+			SELECT COUNT(*) FROM mapped_listens l JOIN tracks t ON l.track_id = t.id
 			WHERE l.listened_at BETWEEN ? AND ? AND t.release_id = ?`,
 			t1.Unix(), t2.Unix(), opts.AlbumID).Scan(&count)
 	case opts.ArtistID > 0:
 		s.db.QueryRowContext(ctx, `
-			SELECT COUNT(*) FROM listens l JOIN artist_tracks at2 ON l.track_id = at2.track_id
+			SELECT COUNT(*) FROM mapped_listens l JOIN artist_tracks at2 ON l.track_id = at2.track_id
 			WHERE l.listened_at BETWEEN ? AND ? AND at2.artist_id = ?`,
 			t1.Unix(), t2.Unix(), opts.ArtistID).Scan(&count)
 	default:
@@ -90,39 +91,39 @@ func (s *Sqlite) GetListensPaginated(ctx context.Context, opts db.GetItemsOpts) 
 	switch {
 	case opts.TrackID > 0:
 		rows, err = s.db.QueryContext(ctx, `
-			SELECT l.listened_at, l.track_id, t.title
-			FROM listens l
+			SELECT l.listened_at, l.track_id, l.original_track_id, t.title
+			FROM mapped_listens l
 			JOIN tracks_with_title t ON l.track_id = t.id
-			WHERE l.listened_at BETWEEN ? AND ? AND t.id = ?
-			ORDER BY l.listened_at DESC LIMIT ? OFFSET ?`,
-			t1.Unix(), t2.Unix(), opts.TrackID, opts.Limit, offset,
+			WHERE l.listened_at BETWEEN ? AND ? AND l.track_id = `+primaryTrackID+`
+			ORDER BY l.listened_at DESC, l.original_track_id LIMIT ? OFFSET ?`,
+			t1.Unix(), t2.Unix(), sql.Named("track_id", opts.TrackID), opts.Limit, offset,
 		)
 	case opts.AlbumID > 0:
 		rows, err = s.db.QueryContext(ctx, `
-			SELECT l.listened_at, l.track_id, t.title
-			FROM listens l
+			SELECT l.listened_at, l.track_id, l.original_track_id, t.title
+			FROM mapped_listens l
 			JOIN tracks_with_title t ON l.track_id = t.id
 			WHERE l.listened_at BETWEEN ? AND ? AND t.release_id = ?
-			ORDER BY l.listened_at DESC LIMIT ? OFFSET ?`,
+			ORDER BY l.listened_at DESC, l.original_track_id LIMIT ? OFFSET ?`,
 			t1.Unix(), t2.Unix(), opts.AlbumID, opts.Limit, offset,
 		)
 	case opts.ArtistID > 0:
 		rows, err = s.db.QueryContext(ctx, `
-			SELECT l.listened_at, l.track_id, t.title
-			FROM listens l
+			SELECT l.listened_at, l.track_id, l.original_track_id, t.title
+			FROM mapped_listens l
 			JOIN tracks_with_title t ON l.track_id = t.id
 			JOIN artist_tracks at2 ON t.id = at2.track_id
 			WHERE l.listened_at BETWEEN ? AND ? AND at2.artist_id = ?
-			ORDER BY l.listened_at DESC LIMIT ? OFFSET ?`,
+			ORDER BY l.listened_at DESC, l.original_track_id LIMIT ? OFFSET ?`,
 			t1.Unix(), t2.Unix(), opts.ArtistID, opts.Limit, offset,
 		)
 	default:
 		rows, err = s.db.QueryContext(ctx, `
-			SELECT l.listened_at, l.track_id, t.title
-			FROM listens l
+			SELECT l.listened_at, l.track_id, l.original_track_id, t.title
+			FROM mapped_listens l
 			JOIN tracks_with_title t ON l.track_id = t.id
 			WHERE l.listened_at BETWEEN ? AND ?
-			ORDER BY l.listened_at DESC LIMIT ? OFFSET ?`,
+			ORDER BY l.listened_at DESC, l.original_track_id LIMIT ? OFFSET ?`,
 			t1.Unix(), t2.Unix(), opts.Limit, offset,
 		)
 	}
@@ -133,7 +134,7 @@ func (s *Sqlite) GetListensPaginated(ctx context.Context, opts db.GetItemsOpts) 
 	var raw []listenRow
 	for rows.Next() {
 		var r listenRow
-		if err := rows.Scan(&r.listenedAt, &r.trackID, &r.title); err != nil {
+		if err := rows.Scan(&r.listenedAt, &r.trackID, &r.originalTrackID, &r.title); err != nil {
 			rows.Close()
 			return nil, err
 		}
@@ -155,6 +156,9 @@ func (s *Sqlite) GetListensPaginated(ctx context.Context, opts db.GetItemsOpts) 
 				ID:    r.trackID,
 				Title: r.title,
 			},
+		}
+		if r.originalTrackID != r.trackID {
+			l.OriginalTrackID = r.originalTrackID
 		}
 		l.Track.Artists, err = s.artistsForTrack(ctx, r.trackID)
 		if err != nil {

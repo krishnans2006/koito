@@ -257,7 +257,10 @@ func parseNullableUUID(s sql.NullString) *uuid.UUID {
 func cleanOrphanedEntries(ctx context.Context, tx *sql.Tx) error {
 	// delete tracks with no listens (e.g. the "from" track after a merge)
 	if _, err := tx.ExecContext(ctx,
-		`DELETE FROM tracks WHERE id NOT IN (SELECT DISTINCT track_id FROM listens)`); err != nil {
+		`DELETE FROM tracks
+		WHERE id NOT IN (SELECT track_id FROM listens)
+		  AND id NOT IN (SELECT track_id FROM track_mappings)
+		  AND id NOT IN (SELECT primary_track_id FROM track_mappings)`); err != nil {
 		return err
 	}
 	// delete artist_releases where the artist has no tracks in that release;

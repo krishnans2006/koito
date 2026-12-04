@@ -24,11 +24,12 @@ type GetArtistOpts struct {
 }
 
 type GetTrackOpts struct {
-	ID            int32
-	MusicBrainzID uuid.UUID
-	Title         string
-	ReleaseID     int32
-	ArtistIDs     []int32
+	ID             int32
+	ResolveMapping bool
+	MusicBrainzID  uuid.UUID
+	Title          string
+	ReleaseID      int32
+	ArtistIDs      []int32
 }
 
 type SaveTrackOpts struct {
@@ -37,6 +38,18 @@ type SaveTrackOpts struct {
 	ArtistIDs      []int32
 	RecordingMbzID uuid.UUID
 	Duration       int32
+}
+
+type CreatePrimaryTrackOpts struct {
+	Title          string
+	RecordingMbzID uuid.UUID
+	Album          NamedMappingItem
+	Artists        []NamedMappingItem
+}
+
+type NamedMappingItem struct {
+	Name string    `json:"name"`
+	MBID uuid.UUID `json:"mbid,omitempty"`
 }
 
 type SaveAlbumOpts struct {

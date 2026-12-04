@@ -1,18 +1,24 @@
 import { useDeferredValue, useEffect, useState } from "react";
 import { Modal } from "./Modal";
-import { search, type SearchResponse } from "api/api";
+import {
+  search,
+  unmapTrack,
+  type SearchResponse,
+  type TrackMapping,
+} from "api/api";
 import SearchResults from "./SearchModal/SearchResults";
 import type {
   MergeFunc,
   MergeSearchCleanerFunc,
 } from "~/routes/MediaItems/MediaLayout";
-import { useNavigate } from "react-router";
+import { Link, useNavigate } from "react-router";
 import SubHeader from "../primitives/SubHeader";
 import { AsyncButton } from "../AsyncButton";
+import CreatePrimaryTrackForm from "./CreatePrimaryTrackForm";
 
 interface Props {
-  open: boolean;
-  setOpen: Function;
+  onClose: () => void;
+  mappings?: TrackMapping[];
   type: string;
   currentId: number;
   currentTitle: string;
@@ -31,113 +37,133 @@ export default function MergeModal(props: Props) {
   const [replaceImage, setReplaceImage] = useState(false);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | undefined>();
+  const [creatingPrimary, setCreatingPrimary] = useState(false);
   const navigate = useNavigate();
-
-  const closeMergeModal = () => {
-    props.setOpen(false);
-    setQuery("");
-    setData(undefined);
-    setMergeOrderReversed(false);
-    setMergeTarget({ title: "", id: 0 });
-  };
+  const isMapping = props.mappings !== undefined;
+  const action = isMapping ? "Map" : "Merge";
+  const primary = props.mappings?.[0];
 
   const toggleSelect = ({ title, id }: { title: string; id: number }) => {
-    setMergeTarget({ title: title, id: id });
+    setMergeTarget({ title, id });
+    setError(undefined);
   };
 
-  const doMerge = () => {
+  const current = { id: props.currentId, title: props.currentTitle };
+  const from = mergeOrderReversed ? current : mergeTarget;
+  const to = mergeOrderReversed ? mergeTarget : current;
+
+  const runAction = async (
+    request: () => Promise<Response>,
+    destination?: number,
+  ) => {
+    setError(undefined);
     setLoading(true);
-    let from, to;
-    if (!mergeOrderReversed) {
-      from = mergeTarget;
-      to = { id: props.currentId, title: props.currentTitle };
-    } else {
-      from = { id: props.currentId, title: props.currentTitle };
-      to = mergeTarget;
-    }
-    props
-      .mergeFunc(from.id, to.id, replaceImage)
-      .then((r) => {
-        if (r.ok) {
-          if (mergeOrderReversed) {
-            setLoading(false);
-            navigate(`/${props.type.toLowerCase()}/${mergeTarget.id}`);
-            closeMergeModal();
-          } else {
-            setLoading(false);
-            window.location.reload();
-          }
+    try {
+      const response = await request();
+      if (!response.ok) {
+        const { error } = await response.json();
+        throw new Error(error);
+      }
+      if (destination && destination !== props.currentId) {
+        const path = `/${props.type.toLowerCase()}/${destination}`;
+        if (isMapping) {
+          window.location.assign(path);
         } else {
-          r.json().then((r) => setError(r.error));
+          navigate(path);
+          props.onClose();
         }
-      })
-      .catch((err) => {
-        console.log(err);
-      });
-    setLoading(false);
+      } else {
+        window.location.reload();
+      }
+    } catch (error) {
+      setError(error instanceof Error ? error.message : "Request failed");
+    } finally {
+      setLoading(false);
+    }
   };
 
   useEffect(() => {
-    if (deferredQuery) {
-      search(deferredQuery).then((r) => {
-        r = props.mergeCleanerFunc(r, props.currentId);
-        setData(r);
-      });
+    if (!deferredQuery) {
+      setData(undefined);
+      return;
     }
-  }, [deferredQuery]);
+    let cancelled = false;
+    search(deferredQuery, props.type === "Track")
+      .then((results) => {
+        if (!cancelled) setData(props.mergeCleanerFunc(results, props.currentId));
+      })
+      .catch(() => {
+        if (!cancelled) setData(undefined);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [deferredQuery, props.type, props.currentId, props.mergeCleanerFunc]);
+
+  if (creatingPrimary) {
+    return (
+      <Modal isOpen onClose={props.onClose}>
+        <SubHeader>Create primary track</SubHeader>
+        <CreatePrimaryTrackForm
+          sourceId={props.currentId}
+          title={props.currentTitle}
+          onCancel={() => setCreatingPrimary(false)}
+        />
+      </Modal>
+    );
+  }
 
   return (
-    <Modal isOpen={props.open} onClose={closeMergeModal}>
-      <SubHeader>Merge {props.type}s</SubHeader>
+    <Modal isOpen onClose={props.onClose}>
+      <SubHeader>{action} {props.type}s</SubHeader>
+      {isMapping && (
+        <p className="mb-4">
+          Group past and future plays under the primary track. Remove the mapping
+          to show the original tracks separately again.
+        </p>
+      )}
       <div className="flex flex-col items-center">
         <input
           type="text"
           autoFocus
-          defaultValue={props.currentTitle}
-          // i find my stupid a(n) logic to be a little silly so im leaving it in even if its not optimal
-          placeholder={`Search for a${
-            props.type.toLowerCase()[0] === "a" ? "n" : ""
-          } ${props.type.toLowerCase()} to be merged into the current ${props.type.toLowerCase()}`}
+          value={query}
+          placeholder={`Search for a ${props.type.toLowerCase()}`}
           className="w-full mx-auto fg bg rounded p-2"
-          onFocus={(e) => {
-            setQuery(e.target.value);
-            e.target.select();
-          }}
+          onFocus={(e) => e.target.select()}
           onChange={(e) => setQuery(e.target.value)}
         />
         <SearchResults selectorMode data={data} onSelect={toggleSelect} />
         {mergeTarget.id !== 0 ? (
           <div className="flex flex-col items-center">
-            {mergeOrderReversed ? (
-              <p className="mt-5 mb-5">
-                <strong>{props.currentTitle}</strong> will be merged into{" "}
-                <strong>{mergeTarget.title}</strong>
-              </p>
-            ) : (
-              <p className="mt-5 mb-5">
-                <strong>{mergeTarget.title}</strong> will be merged into{" "}
-                <strong>{props.currentTitle}</strong>
-              </p>
-            )}
-            <AsyncButton onClick={doMerge} loading={loading}>
-              Merge Items
+            <p className="mt-5 mb-5">
+              <strong>{from.title}</strong> will be {isMapping ? "mapped to" : "merged into"}{" "}
+              <strong>{to.title}</strong>
+            </p>
+            <AsyncButton
+              onClick={() =>
+                runAction(() => props.mergeFunc(from.id, to.id, replaceImage), to.id)
+              }
+              loading={loading}
+            >
+              {isMapping ? "Map Tracks" : "Merge Items"}
             </AsyncButton>
-            {error && <div className="error">{error}</div>}
             <div className="flex items-center gap-2 mt-3">
               <input
                 type="checkbox"
-                name="reverse-merge-order"
+                id="reverse-merge-order"
                 checked={mergeOrderReversed}
                 onChange={() => setMergeOrderReversed(!mergeOrderReversed)}
               />
-              <label htmlFor="reverse-merge-order">Reverse merge order</label>
+              <label htmlFor="reverse-merge-order">
+                Reverse {isMapping ? "mapping" : "merge"} order
+              </label>
             </div>
             {(props.type.toLowerCase() === "album" ||
               props.type.toLowerCase() === "artist") && (
               <div className="flex items-center gap-2 mt-3">
                 <input
                   type="checkbox"
-                  name="replace-image"
+                  id="replace-image"
                   checked={replaceImage}
                   onChange={() => setReplaceImage(!replaceImage)}
                 />
@@ -145,10 +171,60 @@ export default function MergeModal(props: Props) {
               </div>
             )}
           </div>
-        ) : (
-          ""
-        )}
+        ) : null}
       </div>
+      {isMapping && !primary && (
+        <button
+          type="button"
+          className="mt-4 underline"
+          disabled={loading}
+          onClick={() => setCreatingPrimary(true)}
+        >
+          Create primary track
+        </button>
+      )}
+      {primary && (
+        <div className="mt-5">
+          <SubHeader>
+            Tracks mapped to{" "}
+            <Link
+              className="underline"
+              to={`/track/${primary.primary_track_id}`}
+              onClick={props.onClose}
+            >
+              {primary.primary_track_title}
+            </Link>
+          </SubHeader>
+          <ul className="space-y-2">
+            {props.mappings?.map((mapping) => (
+              <li
+                key={mapping.track_id}
+                className="flex flex-wrap items-center justify-between gap-2"
+              >
+                <Link
+                  className="underline"
+                  to={`/track/${mapping.track_id}`}
+                  onClick={props.onClose}
+                >
+                  {mapping.track_title}
+                </Link>
+                <button
+                  type="button"
+                  className="fg bg rounded p-2 hover:underline"
+                  disabled={loading}
+                  aria-label={`Unmap ${mapping.track_title}`}
+                  onClick={() =>
+                    runAction(() => unmapTrack(mapping.track_id, mapping.primary_track_id))
+                  }
+                >
+                  Unmap
+                </button>
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+      {error && <div className="error" role="alert">{error}</div>}
     </Modal>
   );
 }

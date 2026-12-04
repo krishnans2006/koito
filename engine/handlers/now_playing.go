@@ -29,7 +29,7 @@ func NowPlayingHandler(store db.TrackStore) http.HandlerFunc {
 			l.Debug().Msg("NowPlayingHandler: Failed type assertion for trackIdI")
 			utils.WriteError(w, "internal server error", http.StatusInternalServerError)
 		} else {
-			track, err := store.GetTrack(ctx, db.GetTrackOpts{ID: trackId})
+			track, err := store.GetTrack(ctx, db.GetTrackOpts{ID: trackId, ResolveMapping: true})
 			if err != nil {
 				l.Error().Err(err).Msg("NowPlayingHandler: Failed to get track from database")
 				utils.WriteError(w, "failed to fetch currently playing track from database", http.StatusInternalServerError)
