@@ -66,7 +66,7 @@ Merge operations are irreversible. Make sure you have the right items selected b
 
 #### Deleting Items
 
-To delete at item, just click the trash icon, which is the fourth and final icon in the editing options. Doing so will open a confirmation dialogue. Once confirmed, the item you delete, as well as all of its children and listen activity, will be removed.
+To delete an item, click the trash icon in the editing options. Doing so will open a confirmation dialogue. Once confirmed, the item you delete, as well as all of its children and listen activity, will be removed.
 
 :::danger
 

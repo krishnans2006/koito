@@ -33,7 +33,8 @@ type statsStore interface {
 
 func StatsHandler(store statsStore) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		l := logger.FromContext(r.Context())
+		ctx := r.Context()
+		l := logger.FromContext(ctx)
 
 		l.Debug().Msg("StatsHandler: Received request to retrieve statistics")
 
@@ -53,49 +54,49 @@ func StatsHandler(store statsStore) http.HandlerFunc {
 
 		l.Debug().Msg("StatsHandler: cache missed for stats")
 
-		listens, err := store.CountListens(r.Context(), tf)
+		listens, err := store.CountListens(ctx, tf)
 		if err != nil {
 			l.Err(err).Msg("StatsHandler: Failed to fetch listen count")
 			utils.WriteError(w, "failed to get listens: "+err.Error(), http.StatusInternalServerError)
 			return
 		}
 
-		tracks, err := store.CountTracks(r.Context(), tf)
+		tracks, err := store.CountTracks(ctx, tf)
 		if err != nil {
 			l.Err(err).Msg("StatsHandler: Failed to fetch track count")
 			utils.WriteError(w, "failed to get tracks: "+err.Error(), http.StatusInternalServerError)
 			return
 		}
 
-		albums, err := store.CountAlbums(r.Context(), tf)
+		albums, err := store.CountAlbums(ctx, tf)
 		if err != nil {
 			l.Err(err).Msg("StatsHandler: Failed to fetch album count")
 			utils.WriteError(w, "failed to get albums: "+err.Error(), http.StatusInternalServerError)
 			return
 		}
 
-		artists, err := store.CountArtists(r.Context(), tf)
+		artists, err := store.CountArtists(ctx, tf)
 		if err != nil {
 			l.Err(err).Msg("StatsHandler: Failed to fetch artist count")
 			utils.WriteError(w, "failed to get artists: "+err.Error(), http.StatusInternalServerError)
 			return
 		}
 
-		timeListenedS, err := store.CountTimeListened(r.Context(), tf)
+		timeListenedS, err := store.CountTimeListened(ctx, tf)
 		if err != nil {
 			l.Err(err).Msg("StatsHandler: Failed to fetch time listened")
 			utils.WriteError(w, "failed to get time listened: "+err.Error(), http.StatusInternalServerError)
 			return
 		}
 
-		activeDays, err := store.GetActiveDays(r.Context(), tf.Timezone)
+		activeDays, err := store.GetActiveDays(ctx, tf.Timezone)
 		if err != nil {
 			l.Err(err).Msg("StatsHandler: Failed to fetch active days")
 			utils.WriteError(w, "failed to get active days: "+err.Error(), http.StatusInternalServerError)
 			return
 		}
 
-		longestStreak, err := store.GetLongestListenStreak(r.Context(), db.ListenActivityOpts{Timezone: tf.Timezone})
+		longestStreak, err := store.GetLongestListenStreak(ctx, db.ListenActivityOpts{Timezone: tf.Timezone})
 		if err != nil {
 			l.Err(err).Msg("StatsHandler: Failed to fetch longest streak")
 			utils.WriteError(w, "failed to get longest streak: "+err.Error(), http.StatusInternalServerError)
@@ -111,12 +112,16 @@ func StatsHandler(store statsStore) http.HandlerFunc {
 			ArtistCount:     artists,
 			MinutesListened: timeListenedS / 60,
 			DaysActive:      activeDays,
-			AvgDailyPlays:   float32(listens) / float32(activeDays),
-			TracksPerArtist: float32(tracks) / float32(artists),
-			AlbumsPerArtist: float32(albums) / float32(artists),
 			LongestStreak:   longestStreak,
 		}
 
+		if activeDays > 0 {
+			resp.AvgDailyPlays = float32(listens) / float32(activeDays)
+		}
+		if artists > 0 {
+			resp.TracksPerArtist = float32(tracks) / float32(artists)
+			resp.AlbumsPerArtist = float32(albums) / float32(artists)
+		}
 		utils.WriteJSON(w, http.StatusOK, resp)
 
 		// save to cache for 30 minutes

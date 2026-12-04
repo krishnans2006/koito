@@ -1,6 +1,7 @@
 package handlers
 
 import (
+	"errors"
 	"net/http"
 	"time"
 
@@ -15,9 +16,14 @@ func FirstActivityHandler(store db.ListenStore) http.HandlerFunc {
 		l := logger.FromContext(ctx)
 
 		unix, err := store.GetFirstListenUnix(ctx)
+		if errors.Is(err, db.ErrNotFound) {
+			utils.WriteError(w, "no listen activity", http.StatusNotFound)
+			return
+		}
 		if err != nil {
 			l.Debug().Err(err).Msg("Failed to get first listen unix")
-			utils.WriteError(w, "failed to get first listen activity", 500)
+			utils.WriteError(w, "failed to get first listen activity", http.StatusInternalServerError)
+			return
 		}
 
 		utils.WriteJSON(w, 200, struct {

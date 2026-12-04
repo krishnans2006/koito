@@ -201,10 +201,13 @@ func (s *Sqlite) imageForTrack(ctx context.Context, trackId int32) (*uuid.UUID, 
 }
 
 func (s *Sqlite) GetFirstListenUnix(ctx context.Context) (int64, error) {
-	row := s.db.QueryRow(`
-		SELECT listened_at FROM listens ORDER BY listened_at ASC LIMIT 1;`)
+	row := s.db.QueryRowContext(ctx, `
+		SELECT listened_at FROM listens ORDER BY listened_at ASC LIMIT 1`)
 	var unix int64
 	err := row.Scan(&unix)
+	if errors.Is(err, sql.ErrNoRows) {
+		return 0, db.ErrNotFound
+	}
 	if err != nil {
 		return 0, fmt.Errorf("GetFirstListenUnix: %w", err)
 	}
