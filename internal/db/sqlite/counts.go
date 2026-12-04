@@ -13,7 +13,7 @@ func (s *Sqlite) CountListens(ctx context.Context, timeframe db.Timeframe) (int6
 	t1, t2 := db.TimeframeToTimeRange(timeframe)
 	var count int64
 	err := s.db.QueryRowContext(ctx,
-		`SELECT COUNT(*) FROM listens WHERE listened_at BETWEEN ? AND ?`,
+		`SELECT COUNT(*) FROM `+mappedListens(ctx)+` WHERE listened_at BETWEEN ? AND ?`,
 		t1.Unix(), t2.Unix()).Scan(&count)
 	return count, err
 }
@@ -25,20 +25,20 @@ func (s *Sqlite) CountListensToItem(ctx context.Context, opts db.TimeListenedOpt
 	switch {
 	case opts.ArtistID > 0:
 		err = s.db.QueryRowContext(ctx, `
-			SELECT COUNT(*) FROM mapped_listens l
+			SELECT COUNT(*) FROM `+mappedListens(ctx)+` l
 			JOIN artist_tracks at2 ON l.track_id = at2.track_id
 			WHERE l.listened_at BETWEEN ? AND ? AND at2.artist_id = ?`,
 			t1.Unix(), t2.Unix(), opts.ArtistID).Scan(&count)
 	case opts.AlbumID > 0:
 		err = s.db.QueryRowContext(ctx, `
-			SELECT COUNT(*) FROM mapped_listens l
+			SELECT COUNT(*) FROM `+mappedListens(ctx)+` l
 			JOIN tracks t ON l.track_id = t.id
 			WHERE l.listened_at BETWEEN ? AND ? AND t.release_id = ?`,
 			t1.Unix(), t2.Unix(), opts.AlbumID).Scan(&count)
 	case opts.TrackID > 0:
 		err = s.db.QueryRowContext(ctx, `
-			SELECT COUNT(*) FROM mapped_listens
-			WHERE listened_at BETWEEN ? AND ? AND track_id = `+primaryTrackID,
+			SELECT COUNT(*) FROM `+mappedListens(ctx)+`
+			WHERE listened_at BETWEEN ? AND ? AND track_id = `+mappedTrackID(ctx),
 			t1.Unix(), t2.Unix(), sql.Named("track_id", opts.TrackID)).Scan(&count)
 	default:
 		return 0, errors.New("CountListensToItem: an id must be provided")
@@ -53,9 +53,9 @@ func (s *Sqlite) CountTimeListened(ctx context.Context, timeframe db.Timeframe) 
 	t1, t2 := db.TimeframeToTimeRange(timeframe)
 	var seconds int64
 	err := s.db.QueryRowContext(ctx, `
-		SELECT COALESCE(SUM(t.duration), 0)
-		FROM listens l JOIN tracks t ON l.track_id = t.id
-		WHERE l.listened_at BETWEEN ? AND ?`,
+		SELECT COALESCE(SUM(duration), 0)
+		FROM `+mappedListens(ctx)+`
+		WHERE listened_at BETWEEN ? AND ?`,
 		t1.Unix(), t2.Unix()).Scan(&seconds)
 	return seconds, err
 }
@@ -68,21 +68,21 @@ func (s *Sqlite) CountTimeListenedToItem(ctx context.Context, opts db.TimeListen
 	case opts.ArtistID > 0:
 		err = s.db.QueryRowContext(ctx, `
 			SELECT COALESCE(SUM(l.duration), 0)
-			FROM mapped_listens l
+			FROM `+mappedListens(ctx)+` l
 			JOIN artist_tracks at2 ON l.track_id = at2.track_id
 			WHERE l.listened_at BETWEEN ? AND ? AND at2.artist_id = ?`,
 			t1.Unix(), t2.Unix(), opts.ArtistID).Scan(&seconds)
 	case opts.AlbumID > 0:
 		err = s.db.QueryRowContext(ctx, `
 			SELECT COALESCE(SUM(l.duration), 0)
-			FROM mapped_listens l JOIN tracks t ON l.track_id = t.id
+			FROM `+mappedListens(ctx)+` l JOIN tracks t ON l.track_id = t.id
 			WHERE l.listened_at BETWEEN ? AND ? AND t.release_id = ?`,
 			t1.Unix(), t2.Unix(), opts.AlbumID).Scan(&seconds)
 	case opts.TrackID > 0:
 		err = s.db.QueryRowContext(ctx, `
 			SELECT COALESCE(SUM(l.duration), 0)
-			FROM mapped_listens l
-			WHERE l.listened_at BETWEEN ? AND ? AND l.track_id = `+primaryTrackID,
+			FROM `+mappedListens(ctx)+` l
+			WHERE l.listened_at BETWEEN ? AND ? AND l.track_id = `+mappedTrackID(ctx),
 			t1.Unix(), t2.Unix(), sql.Named("track_id", opts.TrackID)).Scan(&seconds)
 	default:
 		return 0, errors.New("CountTimeListenedToItem: an id must be provided")

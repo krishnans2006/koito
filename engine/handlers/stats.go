@@ -39,16 +39,24 @@ func StatsHandler(store statsStore) http.HandlerFunc {
 		l.Debug().Msg("StatsHandler: Received request to retrieve statistics")
 
 		tf := TimeframeFromRequest(r)
+		// Only the name-free All Time Stats card includes hidden plays for guests.
+		if tf.Period == db.PeriodAllTime && tf.Year == 0 && tf.Month == 0 && tf.Week == 0 &&
+			tf.FromUnix == 0 && tf.ToUnix == 0 {
+			ctx = db.WithFullVisibility(ctx)
+		}
+		cacheStats := !db.GuestVisibility(ctx)
 
 		l.Debug().Msg("StatsHandler: Fetching statistics")
 
 		cacheKeyString := fmt.Sprintf("stats_%s_%s", r.URL.Query().Encode(), tf.Timezone.String())
 
-		if cachedStatsI, ok := memkv.Store.Get(cacheKeyString); ok {
-			if cachedStats, ok := cachedStatsI.(*StatsResponse); ok {
-				l.Debug().Msg("StatsHandler: got stats from cache")
-				utils.WriteJSON(w, http.StatusOK, cachedStats)
-				return
+		if cacheStats {
+			if value, ok := memkv.Store.Get(cacheKeyString); ok {
+				if cachedStats, ok := value.(*StatsResponse); ok {
+					l.Debug().Msg("StatsHandler: got stats from cache")
+					utils.WriteJSON(w, http.StatusOK, cachedStats)
+					return
+				}
 			}
 		}
 
@@ -124,7 +132,9 @@ func StatsHandler(store statsStore) http.HandlerFunc {
 		}
 		utils.WriteJSON(w, http.StatusOK, resp)
 
-		// save to cache for 30 minutes
-		memkv.Store.Set(cacheKeyString, resp, 30*time.Minute)
+		// Filtered requests read current visibility, including items just hidden or shown.
+		if cacheStats {
+			memkv.Store.Set(cacheKeyString, resp, 30*time.Minute)
+		}
 	}
 }

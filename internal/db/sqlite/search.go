@@ -43,7 +43,8 @@ func (s *Sqlite) SearchArtists(ctx context.Context, q string) ([]*models.Artist,
 		FROM artist_aliases aa
 		JOIN artists_with_name awn ON aa.artist_id = awn.id
 		JOIN artists a ON a.id = awn.id
-		WHERE aa.alias LIKE ? OR aa.alias LIKE ?
+		WHERE (aa.alias LIKE ? OR aa.alias LIKE ?)`+
+		guestFilter(ctx, "a.id NOT IN (SELECT artist_id FROM hidden_artists)")+`
 		LIMIT 50`,
 		q+"%", "%"+q+"%",
 	)
@@ -90,7 +91,8 @@ func (s *Sqlite) SearchAlbums(ctx context.Context, q string) ([]*models.Album, e
 		SELECT DISTINCT r.id, r.title, r.musicbrainz_id, r.image, r.various_artists
 		FROM release_aliases ra
 		JOIN releases_with_title r ON ra.release_id = r.id
-		WHERE ra.alias LIKE ? OR ra.alias LIKE ?
+		WHERE (ra.alias LIKE ? OR ra.alias LIKE ?)`+
+		guestFilter(ctx, "r.id NOT IN (SELECT release_id FROM guest_hidden_albums)")+`
 		LIMIT 50`,
 		q+"%", "%"+q+"%",
 	)

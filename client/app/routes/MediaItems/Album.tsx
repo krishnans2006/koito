@@ -30,6 +30,7 @@ export default function Album() {
       title={album.title}
       img={album.image}
       id={album.id}
+      hidden={album.hidden}
       rank={album.all_time_rank}
       musicbrainzId={album.musicbrainz_id}
       timeListened={album.time_listened}

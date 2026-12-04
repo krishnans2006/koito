@@ -2,12 +2,22 @@ import React, { useEffect, useState } from "react";
 import { average } from "color.js";
 import {
   mapTrack,
+  setItemHidden,
   type ImageList,
   type SearchResponse,
   type TrackMapping,
 } from "api/api";
 import ImageDropHandler from "~/components/ImageDropHandler";
-import { Edit, ImageIcon, Link2, Merge, Plus, Trash } from "lucide-react";
+import {
+  Edit,
+  Eye,
+  EyeOff,
+  ImageIcon,
+  Link2,
+  Merge,
+  Plus,
+  Trash,
+} from "lucide-react";
 import { useAppContext } from "~/providers/AppProvider";
 import MergeModal from "~/components/modals/MergeModal";
 import ImageReplaceModal from "~/components/modals/ImageReplaceModal";
@@ -34,6 +44,7 @@ interface Props {
   title: string;
   img: ImageList;
   id: number;
+  hidden?: boolean;
   rank: number;
   musicbrainzId: string;
   listenCount: number;
@@ -54,7 +65,33 @@ export default function MediaLayout(props: Props) {
   const [imageModalOpen, setImageModalOpen] = useState(false);
   const [renameModalOpen, setRenameModalOpen] = useState(false);
   const [addListenModalOpen, setAddListenModalOpen] = useState(false);
+  const [savingVisibility, setSavingVisibility] = useState(false);
+  const [visibilityError, setVisibilityError] = useState("");
   const { user } = useAppContext();
+  const VisibilityIcon = props.hidden ? Eye : EyeOff;
+  const visibilityAction = props.hidden ? "Show to guests" : "Hide from guests";
+
+  async function toggleVisibility() {
+    setSavingVisibility(true);
+    setVisibilityError("");
+    try {
+      const response = await setItemHidden(
+        props.type.toLowerCase(),
+        props.id,
+        !props.hidden,
+      );
+      if (!response.ok) {
+        const { error } = await response.json();
+        throw new Error(error);
+      }
+      window.location.reload();
+    } catch (error) {
+      setVisibilityError(
+        error instanceof Error ? error.message : "Could not update visibility",
+      );
+      setSavingVisibility(false);
+    }
+  }
 
   useEffect(() => {
     average(props.img.xs, { amount: 1 }).then((color) => {
@@ -124,6 +161,10 @@ export default function MediaLayout(props: Props) {
             </div>
             <div className="flex flex-col gap-1.5 items-start">
               {props.subContent}
+              {user && props.hidden && <p>Hidden from guests</p>}
+              {visibilityError && (
+                <p className="error" role="alert">{visibilityError}</p>
+              )}
               {props.listenCount > 0 && (
                 <p>
                   {props.listenCount} play{props.listenCount > 1 ? "s" : ""}
@@ -220,6 +261,19 @@ export default function MediaLayout(props: Props) {
                     />
                   </button>
                 )}
+                <button
+                  type="button"
+                  title={visibilityAction}
+                  aria-label={visibilityAction}
+                  className="hover:cursor-pointer disabled:opacity-50"
+                  disabled={savingVisibility}
+                  onClick={toggleVisibility}
+                >
+                  <VisibilityIcon
+                    size={iconSize}
+                    className="hover:stroke-(--color-fg-secondary)"
+                  />
+                </button>
                 <button
                   title="Delete Item"
                   className="hover:cursor-pointer"

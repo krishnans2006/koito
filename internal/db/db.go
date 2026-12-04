@@ -122,6 +122,7 @@ type DB interface {
 	AlbumStore
 	TrackStore
 	TrackMappingStore
+	VisibilityStore
 	ListenStore
 	UserStore
 	ImageStore

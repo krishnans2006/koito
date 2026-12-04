@@ -236,6 +236,18 @@ function updateApiKeyLabel(id: number, label: string): Promise<Response> {
   });
 }
 
+function setItemHidden(
+  itemType: string,
+  id: number,
+  hidden: boolean,
+): Promise<Response> {
+  return fetch(`/apis/web/v1/${itemType}/${id}/visibility`, {
+    method: "PATCH",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ hidden }),
+  });
+}
+
 function deleteItem(itemType: string, id: number): Promise<Response> {
   return fetch(`/apis/web/v1/${itemType}/${id}`, {
     method: "DELETE",
@@ -343,6 +355,7 @@ export {
   logout,
   getCfg,
   deleteItem,
+  setItemHidden,
   updateUser,
   getAliases,
   createAlias,
@@ -375,6 +388,7 @@ type TrackMapping = {
 };
 type Track = {
   id: number;
+  hidden?: boolean;
   title: string;
   artists: SimpleArtists[];
   listen_count: number;
@@ -393,6 +407,7 @@ type SimpleTrack = {
 };
 type Artist = {
   id: number;
+  hidden?: boolean;
   name: string;
   image: ImageList;
   aliases: string[];
@@ -405,6 +420,7 @@ type Artist = {
 };
 type Album = {
   id: number;
+  hidden?: boolean;
   title: string;
   image: ImageList;
   listen_count: number;

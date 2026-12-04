@@ -64,6 +64,14 @@ Merge operations are irreversible. Make sure you have the right items selected b
 
 :::
 
+#### Hiding Items
+
+When logged in, use **Hide from guests** on an artist, album, or track page. Guests won't see the item in search, history, charts, or activity. Logged-in users still see the full history. To undo it, choose **Show to guests** on the same page.
+
+Hiding an album also hides its tracks. Hiding an artist hides every album and track they are credited on, including the other tracks on those albums. If you hide a mapped version of a track, its plays are removed from the public group. Hiding the primary track hides the entire group.
+
+Hide applies to existing and future scrobbles and preserves the original records. The **All Time Stats** card may still include hidden activity in its totals. Rankings and other views with item names follow guest visibility even when set to **All Time**.
+
 #### Deleting Items
 
 To delete an item, click the trash icon in the editing options. Doing so will open a confirmation dialogue. Once confirmed, the item you delete, as well as all of its children and listen activity, will be removed.

@@ -49,14 +49,15 @@ func Authenticate(store db.UserStore, mode AuthMode) func(http.Handler) http.Han
 				user, err = validateAPIKey(ctx, store, r)
 
 			case AuthModeSessionOrAPIKey, AuthModeLoginGate:
-				if mode == AuthModeLoginGate && !cfg.LoginGate() {
-					next.ServeHTTP(w, r)
-					return
-				}
 				user, err = validateSession(ctx, store, r)
 				if err != nil || user == nil {
 					user, err = validateAPIKey(ctx, store, r)
 				}
+			}
+
+			if mode == AuthModeLoginGate && !cfg.LoginGate() && user == nil {
+				next.ServeHTTP(w, r.WithContext(db.WithGuestVisibility(ctx)))
+				return
 			}
 
 			if err != nil {
