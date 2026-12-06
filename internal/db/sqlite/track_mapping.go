@@ -73,7 +73,8 @@ func (s *Sqlite) GetTrackMappings(ctx context.Context, id int32) ([]models.Track
 		FROM track_mappings m
 		JOIN tracks_with_title source ON source.id = m.track_id
 		JOIN tracks_with_title target ON target.id = m.primary_track_id
-		WHERE m.primary_track_id = `+primaryTrackID+`
+		WHERE m.primary_track_id = `+mappedTrackID(ctx)+
+		guestFilter(ctx, "m.track_id NOT IN (SELECT track_id FROM guest_hidden_tracks)")+`
 		ORDER BY source.title, source.id
 	`, sql.Named("track_id", id))
 	if err != nil {

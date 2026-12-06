@@ -12,7 +12,7 @@ import (
 	"github.com/gabehf/koito/engine/handlers"
 	"github.com/gabehf/koito/engine/middleware"
 	"github.com/gabehf/koito/internal/cfg"
-	"github.com/gabehf/koito/internal/db"
+	database "github.com/gabehf/koito/internal/db"
 	mbz "github.com/gabehf/koito/internal/mbz"
 	"github.com/go-chi/chi/v5"
 	chimiddleware "github.com/go-chi/chi/v5/middleware"
@@ -23,7 +23,7 @@ import (
 func bindRoutes(
 	r *chi.Mux,
 	ready *atomic.Bool,
-	db db.DB,
+	db database.DB,
 	mbz mbz.MusicBrainzCaller,
 ) {
 	if !(len(cfg.AllowedOrigins()) == 0) && !(cfg.AllowedOrigins()[0] == "") {
@@ -98,6 +98,7 @@ func bindRoutes(
 			r.Post("/artist/{id}/merge", handlers.MergeArtistsHandler(db))
 			r.Post("/artist/{id}/aliases", handlers.CreateArtistAliasHandler(db))
 			r.Patch("/artist/{id}", handlers.UpdateArtistHandler(db))
+			r.Patch("/artist/{id}/visibility", handlers.SetItemHiddenHandler(db, database.ItemArtist))
 			r.Patch("/artist/{id}/image", handlers.ReplaceArtistImageHandler(db))
 			r.Patch("/artist/{id}/aliases/primary", handlers.SetPrimaryArtistAliasHandler(db))
 
@@ -106,6 +107,7 @@ func bindRoutes(
 			r.Post("/album/{id}/merge", handlers.MergeAlbumsHandler(db))
 			r.Post("/album/{id}/aliases", handlers.CreateAlbumAliasHandler(db))
 			r.Patch("/album/{id}", handlers.UpdateAlbumHandler(db))
+			r.Patch("/album/{id}/visibility", handlers.SetItemHiddenHandler(db, database.ItemAlbum))
 			r.Patch("/album/{id}/image", handlers.ReplaceAlbumImageHandler(db))
 			r.Patch("/album/{id}/aliases/primary", handlers.SetPrimaryAlbumAliasHandler(db))
 			r.Patch("/album/{id}/artists/{artist_id}", handlers.SetPrimaryAlbumArtistHandler(db))
@@ -120,6 +122,7 @@ func bindRoutes(
 			r.Post("/track/{id}/aliases", handlers.CreateTrackAliasHandler(db))
 			r.Post("/track/{id}/artists", handlers.AddTrackArtistsHandler(db))
 			r.Patch("/track/{id}", handlers.UpdateTrackHandler(db))
+			r.Patch("/track/{id}/visibility", handlers.SetItemHiddenHandler(db, database.ItemTrack))
 			r.Patch("/track/{id}/aliases/primary", handlers.SetPrimaryTrackAliasHandler(db))
 			r.Patch("/track/{id}/artists/{artist_id}", handlers.SetPrimaryTrackArtistHandler(db))
 

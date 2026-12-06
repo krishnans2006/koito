@@ -41,16 +41,18 @@ func (s *Sqlite) GetArtist(ctx context.Context, opts db.GetArtistOpts) (*models.
 
 	var mbzID, image, imageSrc sql.NullString
 	var name, aliasesConcat sql.NullString
+	var hidden bool
 	err := s.db.QueryRowContext(ctx, `
 		SELECT a.id, a.musicbrainz_id, a.image, a.image_source, awn.name,
-		       group_concat(aa.alias, '||') AS aliases
+		       group_concat(aa.alias, '||') AS aliases,
+		       EXISTS (SELECT 1 FROM hidden_artists h WHERE h.artist_id = a.id)
 		FROM artists_with_name awn
 		JOIN artists a ON a.id = awn.id
 		LEFT JOIN artist_aliases aa ON aa.artist_id = a.id
-		WHERE a.id = ?
+		WHERE a.id = ?`+guestFilter(ctx, "a.id NOT IN (SELECT artist_id FROM hidden_artists)")+`
 		GROUP BY a.id`,
 		opts.ID,
-	).Scan(&opts.ID, &mbzID, &image, &imageSrc, &name, &aliasesConcat)
+	).Scan(&opts.ID, &mbzID, &image, &imageSrc, &name, &aliasesConcat, &hidden)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, fmt.Errorf("GetArtist: %w", db.ErrNotFound)
 	}
@@ -66,20 +68,20 @@ func (s *Sqlite) GetArtist(ctx context.Context, opts db.GetArtistOpts) (*models.
 
 	var listenCount int64
 	s.db.QueryRowContext(ctx,
-		`SELECT COUNT(*) FROM mapped_listens l JOIN artist_tracks at2 ON l.track_id = at2.track_id WHERE at2.artist_id = ?`,
+		`SELECT COUNT(*) FROM `+mappedListens(ctx)+` l JOIN artist_tracks at2 ON l.track_id = at2.track_id WHERE at2.artist_id = ?`,
 		opts.ID).Scan(&listenCount)
 
 	var timeListened int64
 	s.db.QueryRowContext(ctx, `
 		SELECT COALESCE(SUM(l.duration), 0)
-		FROM mapped_listens l
+		FROM `+mappedListens(ctx)+` l
 		JOIN artist_tracks at2 ON l.track_id = at2.track_id
 		WHERE at2.artist_id = ?`,
 		opts.ID).Scan(&timeListened)
 
 	var firstListenUnix int64
 	err = s.db.QueryRowContext(ctx, `
-		SELECT l.listened_at FROM mapped_listens l
+		SELECT l.listened_at FROM `+mappedListens(ctx)+` l
 		JOIN artist_tracks at2 ON l.track_id = at2.track_id
 		WHERE at2.artist_id = ? ORDER BY l.listened_at ASC LIMIT 1`,
 		opts.ID).Scan(&firstListenUnix)
@@ -92,7 +94,7 @@ func (s *Sqlite) GetArtist(ctx context.Context, opts db.GetArtistOpts) (*models.
 		SELECT rank FROM (
 			SELECT at2.artist_id,
 			       RANK() OVER (ORDER BY COUNT(*) DESC) AS rank
-			FROM mapped_listens l JOIN artist_tracks at2 ON l.track_id = at2.track_id
+			FROM `+mappedListens(ctx)+` l JOIN artist_tracks at2 ON l.track_id = at2.track_id
 			GROUP BY at2.artist_id
 		) WHERE artist_id = ?`,
 		opts.ID).Scan(&rank)
@@ -107,6 +109,7 @@ func (s *Sqlite) GetArtist(ctx context.Context, opts db.GetArtistOpts) (*models.
 		TimeListened: timeListened,
 		FirstListen:  firstListenUnix,
 		AllTimeRank:  rank,
+		Hidden:       hidden,
 	}, nil
 }
 
@@ -253,7 +256,8 @@ func (s *Sqlite) DeleteArtistAlias(ctx context.Context, id int32, alias string) 
 
 func (s *Sqlite) GetAllArtistAliases(ctx context.Context, id int32) ([]models.Alias, error) {
 	rows, err := s.db.QueryContext(ctx,
-		`SELECT alias, source, is_primary FROM artist_aliases WHERE artist_id = ?`, id)
+		`SELECT alias, source, is_primary FROM artist_aliases WHERE artist_id = ?`+
+			guestFilter(ctx, "artist_id NOT IN (SELECT artist_id FROM hidden_artists)"), id)
 	if err != nil {
 		return nil, fmt.Errorf("GetAllArtistAliases: %w", err)
 	}
@@ -327,7 +331,7 @@ func (s *Sqlite) GetArtistsForAlbum(ctx context.Context, id int32) ([]*models.Ar
 		FROM artist_releases ar
 		JOIN artists_with_name awn ON awn.id = ar.artist_id
 		JOIN artists a ON a.id = ar.artist_id
-		WHERE ar.release_id = ?
+		WHERE ar.release_id = ?`+guestFilter(ctx, "ar.release_id NOT IN (SELECT release_id FROM guest_hidden_albums)")+`
 		ORDER BY ar.is_primary DESC, awn.name`,
 		id)
 	if err != nil {
@@ -356,7 +360,7 @@ func (s *Sqlite) GetArtistsForTrack(ctx context.Context, id int32) ([]*models.Ar
 		FROM artist_tracks at2
 		JOIN artists_with_name awn ON awn.id = at2.artist_id
 		JOIN artists a ON a.id = at2.artist_id
-		WHERE at2.track_id = ?
+		WHERE at2.track_id = ?`+guestFilter(ctx, "at2.track_id NOT IN (SELECT track_id FROM guest_hidden_tracks)")+`
 		ORDER BY at2.is_primary DESC, awn.name`,
 		id)
 	if err != nil {
@@ -390,7 +394,7 @@ func (s *Sqlite) GetTopArtistsPaginated(ctx context.Context, opts db.GetItemsOpt
 	query := `
 		WITH ArtistCounts AS (
 			SELECT at2.artist_id, COUNT(*) AS listen_count
-			FROM mapped_listens l
+			FROM ` + mappedListens(ctx) + ` l
 			JOIN artist_tracks at2 ON l.track_id = at2.track_id
 			WHERE l.listened_at BETWEEN ? AND ?
 			GROUP BY at2.artist_id
@@ -547,7 +551,7 @@ func (s *Sqlite) CountArtists(ctx context.Context, timeframe db.Timeframe) (int6
 	var count int64
 	err := s.db.QueryRowContext(ctx, `
 		SELECT COUNT(DISTINCT at2.artist_id)
-		FROM mapped_listens l JOIN artist_tracks at2 ON l.track_id = at2.track_id
+		FROM `+mappedListens(ctx)+` l JOIN artist_tracks at2 ON l.track_id = at2.track_id
 		WHERE l.listened_at BETWEEN ? AND ?`,
 		t1.Unix(), t2.Unix()).Scan(&count)
 	return count, err
@@ -559,7 +563,7 @@ func (s *Sqlite) CountNewArtists(ctx context.Context, timeframe db.Timeframe) (i
 	err := s.db.QueryRowContext(ctx, `
 		SELECT COUNT(*) FROM (
 			SELECT at2.artist_id
-			FROM mapped_listens l
+			FROM `+mappedListens(ctx)+` l
 			JOIN tracks t ON l.track_id = t.id
 			JOIN artist_tracks at2 ON t.id = at2.track_id
 			GROUP BY at2.artist_id

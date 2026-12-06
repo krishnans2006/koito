@@ -14,6 +14,7 @@ type Track struct {
 	TimeListened int64          `json:"time_listened"`
 	FirstListen  int64          `json:"first_listen"`
 	AllTimeRank  int64          `json:"all_time_rank"`
+	Hidden       bool           `json:"hidden,omitempty"`
 }
 
 type SimpleTrack struct {

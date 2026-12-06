@@ -40,6 +40,7 @@ export default function Track() {
       title={track.title}
       img={track.image}
       id={track.id}
+      hidden={track.hidden}
       rank={track.all_time_rank}
       musicbrainzId={track.musicbrainz_id}
       timeListened={track.time_listened}
