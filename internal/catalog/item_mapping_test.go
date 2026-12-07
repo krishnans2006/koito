@@ -80,6 +80,26 @@ func TestAlbumAndArtistMappingsPreserveOriginalScrobbles(t *testing.T) {
 	require.EqualValues(t, 7, artist.ListenCount)
 
 	tf := db.Timeframe{Period: db.PeriodAllTime}
+	// Both artist IDs resolve to the same group. The collaboration contributes
+	// one play even though both artists were credited on the original track.
+	for _, id := range []int32{oldArtist.ID, newArtist.ID} {
+		opts := db.GetItemsOpts{Page: 1, Timeframe: tf, ArtistID: int(id)}
+		listens, err := store.GetListensPaginated(ctx, opts)
+		require.NoError(t, err)
+		require.EqualValues(t, 7, listens.TotalCount)
+
+		tracks, err := store.GetTopTracksPaginated(ctx, opts)
+		require.NoError(t, err)
+		require.Len(t, tracks.Items, 5)
+		require.Equal(t, sourceID, tracks.Items[0].Item.ID)
+		require.EqualValues(t, 2, tracks.Items[0].Item.ListenCount)
+
+		interest, err := store.GetInterest(ctx, db.GetInterestOpts{ArtistID: id, Buckets: 1})
+		require.NoError(t, err)
+		require.Len(t, interest, 1)
+		require.EqualValues(t, 7, interest[0].ListenCount)
+	}
+
 	items := db.GetItemsOpts{Page: 1, Timeframe: tf}
 	for _, opts := range []db.GetItemsOpts{
 		{Page: 1, Timeframe: tf, AlbumID: int(primary.AlbumID)},

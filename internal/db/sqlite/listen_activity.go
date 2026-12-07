@@ -31,8 +31,7 @@ func (s *Sqlite) GetListenActivity(ctx context.Context, opts db.ListenActivityOp
 		rows, err = s.db.QueryContext(ctx, `
 			SELECT (l.listened_at / 3600) * 3600 AS hour_bucket, COUNT(*) AS listen_count
 			FROM `+mappedListens(ctx)+` l
-			JOIN mapped_artist_tracks at2 ON l.track_id = at2.track_id
-			WHERE l.listened_at >= ? AND l.listened_at < ? AND at2.artist_id = `+artistMapping.boundID(ctx, true)+`
+			WHERE l.listened_at >= ? AND l.listened_at < ? AND l.track_id IN `+mappedArtistTrackIDs(ctx)+`
 			GROUP BY hour_bucket`,
 			t1.Unix(), t2.Unix(), sql.Named("artist_id", opts.ArtistID),
 		)
@@ -123,8 +122,7 @@ func (s *Sqlite) GetListenStreak(ctx context.Context, opts db.ListenActivityOpts
 		rows, err = s.db.QueryContext(ctx, `
 			SELECT (l.listened_at / 3600) * 3600 AS hour_bucket
 			FROM `+mappedListens(ctx)+` l
-			JOIN mapped_artist_tracks at2 ON l.track_id = at2.track_id
-			WHERE l.listened_at <= ? AND at2.artist_id = `+artistMapping.boundID(ctx, true)+`
+			WHERE l.listened_at <= ? AND l.track_id IN `+mappedArtistTrackIDs(ctx)+`
 			GROUP BY hour_bucket
 			ORDER BY hour_bucket DESC`,
 			endOfToday.Unix(), sql.Named("artist_id", opts.ArtistID),
@@ -252,8 +250,7 @@ func (s *Sqlite) GetLongestListenStreak(ctx context.Context, opts db.ListenActiv
 		rows, err = s.db.QueryContext(ctx, `
 			SELECT (l.listened_at / 3600) * 3600 AS hour_bucket
 			FROM `+mappedListens(ctx)+` l
-			JOIN mapped_artist_tracks at2 ON l.track_id = at2.track_id
-			WHERE l.listened_at <= ? AND at2.artist_id = `+artistMapping.boundID(ctx, true)+`
+			WHERE l.listened_at <= ? AND l.track_id IN `+mappedArtistTrackIDs(ctx)+`
 			GROUP BY hour_bucket
 			ORDER BY hour_bucket DESC`,
 			endOfToday.Unix(), sql.Named("artist_id", opts.ArtistID),

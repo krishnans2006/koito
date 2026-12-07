@@ -24,8 +24,7 @@ func (s *Sqlite) GetInterest(ctx context.Context, opts db.GetInterestOpts) ([]db
 	case opts.ArtistID != 0:
 		query = `
 			SELECT l.listened_at FROM ` + mappedListens(ctx) + ` l
-			JOIN mapped_artist_tracks at2 ON at2.track_id = l.track_id
-			WHERE at2.artist_id = ` + artistMapping.boundID(ctx, true) + `
+			WHERE l.track_id IN ` + mappedArtistTrackIDs(ctx) + `
 			ORDER BY l.listened_at`
 		arg = sql.Named("artist_id", opts.ArtistID)
 	case opts.AlbumID != 0:

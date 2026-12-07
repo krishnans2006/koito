@@ -79,8 +79,7 @@ func (s *Sqlite) GetArtist(ctx context.Context, opts db.GetArtistOpts) (*models.
 	err = s.db.QueryRowContext(ctx, `
 		SELECT COUNT(*), COALESCE(SUM(l.duration), 0), COALESCE(MIN(l.listened_at), 0)
 		FROM `+mappedListens(ctx)+` l
-		JOIN mapped_artist_tracks at2 ON l.track_id = at2.track_id
-		WHERE at2.artist_id = `+primaryID, arg).
+		WHERE l.track_id IN `+mappedArtistTrackIDs(ctx), arg).
 		Scan(&artist.ListenCount, &artist.TimeListened, &artist.FirstListen)
 	if err != nil {
 		return nil, fmt.Errorf("GetArtist: listen stats: %w", err)
@@ -95,6 +94,21 @@ func (s *Sqlite) GetArtist(ctx context.Context, opts db.GetArtistOpts) (*models.
 		) WHERE artist_id = `+primaryID, arg).Scan(&artist.AllTimeRank)
 
 	return artist, nil
+}
+
+// Use the artist indexes when filtering to one group. IN counts a track only
+// once even if several artists credited on it resolve to the same primary.
+func mappedArtistTrackIDs(ctx context.Context) string {
+	return `(
+		WITH primary_artist(id) AS (SELECT ` + artistMapping.boundID(ctx, true) + `)
+		SELECT track_id FROM artist_tracks
+		WHERE artist_id IN (
+			SELECT id FROM primary_artist
+			UNION ALL
+			SELECT m.artist_id FROM artist_mappings m
+			JOIN primary_artist p ON m.primary_artist_id = p.id
+		)
+	)`
 }
 
 func (s *Sqlite) SaveArtist(ctx context.Context, opts db.SaveArtistOpts) (*models.Artist, error) {

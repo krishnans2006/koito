@@ -114,6 +114,9 @@ func TestAlbumAndArtistMappingRoutesAndVisibility(t *testing.T) {
 		setHidden(t, hidden.item, hidden.id, true)
 		history := getVisibilityJSON[db.PaginatedResponse[models.Listen]](t, "/listens?period=all_time", false)
 		require.Equal(t, hidden.plays, history.TotalCount)
+		artistHistoryPath := fmt.Sprintf("/listens?period=all_time&artist_id=%d", newArtist)
+		artistHistory := getVisibilityJSON[db.PaginatedResponse[models.Listen]](t, artistHistoryPath, false)
+		require.Equal(t, hidden.plays, artistHistory.TotalCount)
 		for _, play := range history.Items {
 			require.Equal(t, newTrack, play.Track.ID)
 		}

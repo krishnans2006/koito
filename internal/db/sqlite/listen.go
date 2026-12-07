@@ -71,8 +71,7 @@ func (s *Sqlite) GetListensPaginated(ctx context.Context, opts db.GetItemsOpts) 
 		filter = " AND mt.release_id = " + albumMapping.boundID(ctx, true)
 		args = append(args, sql.Named("release_id", opts.AlbumID))
 	case opts.ArtistID > 0:
-		join = " JOIN mapped_artist_tracks at2 ON l.track_id = at2.track_id"
-		filter = " AND at2.artist_id = " + artistMapping.boundID(ctx, true)
+		filter = " AND l.track_id IN " + mappedArtistTrackIDs(ctx)
 		args = append(args, sql.Named("artist_id", opts.ArtistID))
 	}
 	where := " WHERE l.listened_at BETWEEN ? AND ?" + filter
