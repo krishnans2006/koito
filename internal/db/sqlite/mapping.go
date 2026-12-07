@@ -47,6 +47,11 @@ func (m mappingTable) visible(id string) string {
 	return id + " NOT IN (SELECT " + m.key + " FROM " + m.hidden + ")"
 }
 
+func (m mappingTable) groupIDs(primaryID string) string {
+	return "(SELECT " + primaryID + " UNION ALL SELECT " + m.key +
+		" FROM " + m.table + " WHERE primary_" + m.key + " = " + primaryID + ")"
+}
+
 // boundID resolves the named ID parameter for a read, including the visibility
 // of the requested source when it differs from the primary.
 func (m mappingTable) boundID(ctx context.Context, resolve bool) string {

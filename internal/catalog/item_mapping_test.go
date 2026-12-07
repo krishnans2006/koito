@@ -158,13 +158,22 @@ func TestMappingPrimariesWithoutTracks(t *testing.T) {
 
 	track, err := store.SaveTrack(ctx, db.SaveTrackOpts{Title: "Song", AlbumID: source.ID, ArtistIDs: []int32{sourceArtist}})
 	require.NoError(t, err)
-	require.NoError(t, store.SaveListen(ctx, db.SaveListenOpts{TrackID: track.ID, UserID: 1}))
 	require.NoError(t, store.MapItem(ctx, db.ItemAlbum, source.ID, primary.ID))
 	require.NoError(t, store.MapItem(ctx, db.ItemArtist, sourceArtist, primaryArtist))
 	found, err := store.SearchAlbums(ctx, "Primary Album", false)
 	require.NoError(t, err)
 	require.Len(t, found, 1)
 	require.Equal(t, primary.ID, found[0].ID)
+
+	// The primary has a mapped track credit. The album artist has only an
+	// album credit. Both are searchable before any scrobbles are saved.
+	for name, id := range map[string]int32{"Primary Artist": primaryArtist, "Primary Album Artist": albumArtist} {
+		artists, err := store.SearchArtists(ctx, name, false)
+		require.NoError(t, err)
+		require.NotEmpty(t, artists)
+		require.Equal(t, id, artists[0].ID)
+	}
+	require.NoError(t, store.SaveListen(ctx, db.SaveListenOpts{TrackID: track.ID, UserID: 1}))
 
 	// Removing another track also runs orphan cleanup.
 	deleted, err := store.SaveTrack(ctx, db.SaveTrackOpts{Title: "Unused", AlbumID: source.ID, ArtistIDs: []int32{sourceArtist}})

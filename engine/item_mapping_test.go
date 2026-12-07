@@ -40,16 +40,22 @@ func TestAlbumAndArtistMappingRoutesAndVisibility(t *testing.T) {
 	}
 	oldArtist, oldAlbum, oldTrack := save("Source Artist", "Source Album", "Source Track")
 	newArtist, newAlbum, newTrack := save("Primary Artist", "Primary Album", "Primary Track")
-	_, alternateAlbum, alternate := save("Other Artist", "Other Album", "Alternate Version")
+	alternateArtist, alternateAlbum, alternate := save("Other Artist", "Other Album", "Alternate Version")
 	const alternateSearch = "/search?q=Other%20Album"
+	const alternateArtistSearch = "/search?q=Other%20Artist"
 	require.Len(t, getVisibilityJSON[handlers.SearchResults](t, alternateSearch, true).Albums, 1)
+	require.Len(t, getVisibilityJSON[handlers.SearchResults](t, alternateArtistSearch, true).Artists, 1)
 	require.NoError(t, store.MapItem(ctx, db.ItemTrack, alternate, oldTrack))
 	for _, signedIn := range []bool{false, true} {
 		require.Empty(t, getVisibilityJSON[handlers.SearchResults](t, alternateSearch, signedIn).Albums)
+		require.Empty(t, getVisibilityJSON[handlers.SearchResults](t, alternateArtistSearch, signedIn).Artists)
 	}
 	originalAlbum := getVisibilityJSON[handlers.SearchResults](t, alternateSearch+"&original=album", true)
 	require.Len(t, originalAlbum.Albums, 1)
 	require.Equal(t, alternateAlbum, originalAlbum.Albums[0].ID)
+	originalArtist := getVisibilityJSON[handlers.SearchResults](t, alternateArtistSearch+"&original=artist", true)
+	require.Len(t, originalArtist.Artists, 1)
+	require.Equal(t, alternateArtist, originalArtist.Artists[0].ID)
 	memkv.Store.Set("1", alternate)
 
 	statsPath := fmt.Sprintf("/stats?period=all_time&from=%d&to=%d", when.Unix()-71, when.Unix()+71)
@@ -164,6 +170,9 @@ func TestAlbumAndArtistMappingRoutesAndVisibility(t *testing.T) {
 	restoredAlbum := getVisibilityJSON[handlers.SearchResults](t, alternateSearch, false)
 	require.Len(t, restoredAlbum.Albums, 1)
 	require.Equal(t, alternateAlbum, restoredAlbum.Albums[0].ID)
+	restoredArtist := getVisibilityJSON[handlers.SearchResults](t, alternateArtistSearch, false)
+	require.Len(t, restoredArtist.Artists, 1)
+	require.Equal(t, alternateArtist, restoredArtist.Artists[0].ID)
 }
 
 func TestConcurrentArtistMappingsKeepGroupsFlat(t *testing.T) {
