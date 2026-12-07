@@ -10,82 +10,82 @@ import (
 	"github.com/google/uuid"
 )
 
-func GetTrackMappingsHandler(store db.TrackMappingStore) http.HandlerFunc {
+func GetItemMappingsHandler(store db.ItemMappingStore, item db.ItemType) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		ctx := r.Context()
-		l := logger.FromContext(ctx)
-
 		id, err := utils.ParseIDParam(r, "id")
 		if err != nil || id <= 0 {
-			utils.WriteError(w, "invalid track id", http.StatusBadRequest)
+			utils.WriteError(w, "invalid item id", http.StatusBadRequest)
 			return
 		}
-		mappings, err := store.GetTrackMappings(ctx, id)
+		mappings, err := store.GetItemMappings(ctx, item, id)
 		if err != nil {
-			l.Err(err).Msg("GetTrackMappingsHandler: Failed to retrieve track mappings")
-			utils.WriteError(w, "failed to retrieve track mappings", http.StatusInternalServerError)
+			logger.FromContext(ctx).Err(err).Msg("GetItemMappingsHandler: Failed to retrieve mappings")
+			utils.WriteError(w, "failed to retrieve mappings", http.StatusInternalServerError)
 			return
 		}
 		utils.WriteJSON(w, http.StatusOK, mappings)
 	}
 }
 
-func MapTrackHandler(store db.TrackMappingStore) http.HandlerFunc {
+func MapItemHandler(store db.ItemMappingStore, item db.ItemType) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		ctx := r.Context()
 		l := logger.FromContext(ctx)
 
 		toID, err := utils.ParseIDParam(r, "id")
 		if err != nil || toID <= 0 {
-			utils.WriteError(w, "invalid primary track id", http.StatusBadRequest)
+			utils.WriteError(w, "invalid primary "+string(item)+" id", http.StatusBadRequest)
 			return
 		}
 		body, err := utils.DecodeBody[struct {
-			TrackID int32 `json:"track_id"`
+			ItemID int32 `json:"item_id"`
 		}](r)
 		if err != nil {
 			utils.WriteError(w, "invalid request body", http.StatusBadRequest)
 			return
 		}
 
-		err = store.MapTrack(ctx, body.TrackID, toID)
+		err = store.MapItem(ctx, item, body.ItemID, toID)
 		switch {
 		case err == nil:
+			statsCacheVersion.Add(1)
 			w.WriteHeader(http.StatusNoContent)
-		case errors.Is(err, db.ErrInvalidTrackMapping):
+		case errors.Is(err, db.ErrInvalidItemMapping):
 			utils.WriteError(w, err.Error(), http.StatusBadRequest)
 		case errors.Is(err, db.ErrNotFound):
-			utils.WriteError(w, "track not found", http.StatusNotFound)
-		case errors.Is(err, db.ErrTrackMappingConflict):
+			utils.WriteError(w, string(item)+" not found", http.StatusNotFound)
+		case errors.Is(err, db.ErrItemMappingConflict):
 			utils.WriteError(w, err.Error(), http.StatusConflict)
 		default:
-			l.Err(err).Msg("MapTrackHandler: Failed to map track")
-			utils.WriteError(w, "failed to map track", http.StatusInternalServerError)
+			l.Err(err).Msgf("MapItemHandler: Failed to map %s", item)
+			utils.WriteError(w, "failed to map "+string(item), http.StatusInternalServerError)
 		}
 	}
 }
 
-func UnmapTrackHandler(store db.TrackMappingStore) http.HandlerFunc {
+func UnmapItemHandler(store db.ItemMappingStore, item db.ItemType) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		ctx := r.Context()
 		l := logger.FromContext(ctx)
 
 		toID, toErr := utils.ParseIDParam(r, "id")
-		fromID, fromErr := utils.ParseIDParam(r, "track_id")
+		fromID, fromErr := utils.ParseIDParam(r, "source_id")
 		if toErr != nil || fromErr != nil || toID <= 0 || fromID <= 0 {
-			utils.WriteError(w, "invalid track id", http.StatusBadRequest)
+			utils.WriteError(w, "invalid "+string(item)+" id", http.StatusBadRequest)
 			return
 		}
-		if err := store.UnmapTrack(ctx, fromID, toID); err != nil {
-			l.Err(err).Msg("UnmapTrackHandler: Failed to remove track mapping")
-			utils.WriteError(w, "failed to remove track mapping", http.StatusInternalServerError)
+		if err := store.UnmapItem(ctx, item, fromID, toID); err != nil {
+			l.Err(err).Msgf("UnmapItemHandler: Failed to remove %s mapping", item)
+			utils.WriteError(w, "failed to remove "+string(item)+" mapping", http.StatusInternalServerError)
 			return
 		}
+		statsCacheVersion.Add(1)
 		w.WriteHeader(http.StatusNoContent)
 	}
 }
 
-func CreatePrimaryTrackHandler(store db.TrackMappingStore) http.HandlerFunc {
+func CreatePrimaryTrackHandler(store db.PrimaryTrackStore) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		ctx := r.Context()
 		l := logger.FromContext(ctx)
@@ -110,6 +110,7 @@ func CreatePrimaryTrackHandler(store db.TrackMappingStore) http.HandlerFunc {
 		})
 		switch {
 		case err == nil:
+			statsCacheVersion.Add(1)
 			utils.WriteJSON(w, http.StatusCreated, struct {
 				ID int32 `json:"id"`
 			}{ID: id})
@@ -117,7 +118,7 @@ func CreatePrimaryTrackHandler(store db.TrackMappingStore) http.HandlerFunc {
 			utils.WriteError(w, err.Error(), http.StatusBadRequest)
 		case errors.Is(err, db.ErrNotFound):
 			utils.WriteError(w, "track not found", http.StatusNotFound)
-		case errors.Is(err, db.ErrPrimaryTrackExists), errors.Is(err, db.ErrTrackMappingConflict):
+		case errors.Is(err, db.ErrPrimaryTrackExists), errors.Is(err, db.ErrItemMappingConflict):
 			utils.WriteError(w, err.Error(), http.StatusConflict)
 		default:
 			l.Err(err).Msg("CreatePrimaryTrackHandler: Failed to create primary track")

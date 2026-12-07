@@ -43,14 +43,14 @@ func TestTrackMappingPreservesOriginalScrobbles(t *testing.T) {
 	opts.ReleaseTitle = "Love Story"
 	third := submit("Love Story (live version)", 210, first.Add(time.Second))
 
-	require.ErrorIs(t, store.MapTrack(ctx, primary, primary), db.ErrInvalidTrackMapping)
-	require.ErrorIs(t, store.MapTrack(ctx, alternate, 10000), db.ErrNotFound)
-	require.NoError(t, store.MapTrack(ctx, alternate, primary))
-	require.NoError(t, store.MapTrack(ctx, alternate, primary))
-	require.NoError(t, store.MapTrack(ctx, third, primary))
-	require.ErrorIs(t, store.MapTrack(ctx, primary, alternate), db.ErrTrackMappingConflict)
-	require.ErrorIs(t, store.MapTrack(ctx, alternate, third), db.ErrTrackMappingConflict)
-	require.ErrorIs(t, store.MergeTracks(ctx, alternate, primary), db.ErrTrackMappingConflict)
+	require.ErrorIs(t, store.MapItem(ctx, db.ItemTrack, primary, primary), db.ErrInvalidItemMapping)
+	require.ErrorIs(t, store.MapItem(ctx, db.ItemTrack, alternate, 10000), db.ErrNotFound)
+	require.NoError(t, store.MapItem(ctx, db.ItemTrack, alternate, primary))
+	require.NoError(t, store.MapItem(ctx, db.ItemTrack, alternate, primary))
+	require.NoError(t, store.MapItem(ctx, db.ItemTrack, third, primary))
+	require.ErrorIs(t, store.MapItem(ctx, db.ItemTrack, primary, alternate), db.ErrItemMappingConflict)
+	require.ErrorIs(t, store.MapItem(ctx, db.ItemTrack, alternate, third), db.ErrItemMappingConflict)
+	require.ErrorIs(t, store.MergeTracks(ctx, alternate, primary), db.ErrItemMappingConflict)
 
 	// The alternate title still matches its original track after mapping.
 	opts.ReleaseTitle = "Acoustic Sessions"
@@ -95,14 +95,14 @@ func TestTrackMappingPreservesOriginalScrobbles(t *testing.T) {
 	require.Len(t, matches, 1)
 	require.Equal(t, alternate, matches[0].ID)
 
-	mappings, err := store.GetTrackMappings(ctx, alternate)
+	mappings, err := store.GetItemMappings(ctx, db.ItemTrack, alternate)
 	require.NoError(t, err)
 	require.Len(t, mappings, 2)
-	require.Equal(t, primary, mappings[0].PrimaryTrackID)
+	require.Equal(t, primary, mappings[0].PrimaryID)
 
 	// Deleting an acoustic play at a shared timestamp leaves the primary play.
 	require.NoError(t, store.DeleteListen(ctx, alternate, first))
-	require.NoError(t, store.UnmapTrack(ctx, alternate, primary))
+	require.NoError(t, store.UnmapItem(ctx, db.ItemTrack, alternate, primary))
 	listens, err = store.GetListensPaginated(ctx, items)
 	require.NoError(t, err)
 	require.Len(t, listens.Items, 1)
@@ -124,10 +124,10 @@ func TestTrackMappingPreservesOriginalScrobbles(t *testing.T) {
 	opts.ReleaseTitle = "Love Story"
 	radio := submit("Love Story (radio edit)", 160, first.Add(3*time.Second))
 	require.NoError(t, store.MergeTracks(ctx, radio, primary))
-	mappings, err = store.GetTrackMappings(ctx, primary)
+	mappings, err = store.GetItemMappings(ctx, db.ItemTrack, primary)
 	require.NoError(t, err)
 	require.Len(t, mappings, 1)
-	require.Equal(t, third, mappings[0].TrackID)
+	require.Equal(t, third, mappings[0].ItemID)
 }
 
 func TestPrimaryTrackWithSameTitlePreservesMatching(t *testing.T) {
@@ -163,7 +163,7 @@ func TestPrimaryTrackWithSameTitlePreservesMatching(t *testing.T) {
 	require.Equal(t, source.Artists, primary.Artists)
 	require.EqualValues(t, 2, primary.ListenCount)
 
-	require.NoError(t, store.UnmapTrack(ctx, sourceID, primaryID))
+	require.NoError(t, store.UnmapItem(ctx, db.ItemTrack, sourceID, primaryID))
 	source, err = store.GetTrack(ctx, db.GetTrackOpts{ID: sourceID})
 	require.NoError(t, err)
 	require.EqualValues(t, 2, source.ListenCount)

@@ -2,9 +2,10 @@ import { useDeferredValue, useEffect, useState } from "react";
 import { Modal } from "./Modal";
 import {
   search,
-  unmapTrack,
+  unmapItem,
   type SearchResponse,
-  type TrackMapping,
+  type ItemMapping,
+  type ItemType,
 } from "api/api";
 import SearchResults from "./SearchModal/SearchResults";
 import type {
@@ -18,8 +19,8 @@ import CreatePrimaryTrackForm from "./CreatePrimaryTrackForm";
 
 interface Props {
   onClose: () => void;
-  mappings?: TrackMapping[];
-  type: string;
+  mappings?: ItemMapping[];
+  type: "Artist" | "Album" | "Track";
   currentId: number;
   currentTitle: string;
   mergeFunc: MergeFunc;
@@ -40,6 +41,7 @@ export default function MergeModal(props: Props) {
   const [creatingPrimary, setCreatingPrimary] = useState(false);
   const navigate = useNavigate();
   const isMapping = props.mappings !== undefined;
+  const type = props.type.toLowerCase() as ItemType;
   const action = isMapping ? "Map" : "Merge";
   const primary = props.mappings?.[0];
 
@@ -65,7 +67,7 @@ export default function MergeModal(props: Props) {
         throw new Error(error);
       }
       if (destination && destination !== props.currentId) {
-        const path = `/${props.type.toLowerCase()}/${destination}`;
+        const path = `/${type}/${destination}`;
         if (isMapping) {
           window.location.assign(path);
         } else {
@@ -88,7 +90,7 @@ export default function MergeModal(props: Props) {
       return;
     }
     let cancelled = false;
-    search(deferredQuery, props.type === "Track")
+    search(deferredQuery, type)
       .then((results) => {
         if (!cancelled) setData(props.mergeCleanerFunc(results, props.currentId));
       })
@@ -98,7 +100,7 @@ export default function MergeModal(props: Props) {
     return () => {
       cancelled = true;
     };
-  }, [deferredQuery, props.type, props.currentId, props.mergeCleanerFunc]);
+  }, [deferredQuery, type, props.currentId, props.mergeCleanerFunc]);
 
   if (creatingPrimary) {
     return (
@@ -118,8 +120,7 @@ export default function MergeModal(props: Props) {
       <SubHeader>{action} {props.type}s</SubHeader>
       {isMapping && (
         <p className="mb-4">
-          Group past and future plays under the primary track. Remove the mapping
-          to show the original tracks separately again.
+          Group past and future plays under the primary {type}. Use Unmap to undo.
         </p>
       )}
       <div className="flex flex-col items-center">
@@ -127,7 +128,7 @@ export default function MergeModal(props: Props) {
           type="text"
           autoFocus
           value={query}
-          placeholder={`Search for a ${props.type.toLowerCase()}`}
+          placeholder={`Search for a ${type}`}
           className="w-full mx-auto fg bg rounded p-2"
           onFocus={(e) => e.target.select()}
           onChange={(e) => setQuery(e.target.value)}
@@ -145,7 +146,7 @@ export default function MergeModal(props: Props) {
               }
               loading={loading}
             >
-              {isMapping ? "Map Tracks" : "Merge Items"}
+              {isMapping ? `Map ${props.type}s` : "Merge Items"}
             </AsyncButton>
             <div className="flex items-center gap-2 mt-3">
               <input
@@ -158,8 +159,7 @@ export default function MergeModal(props: Props) {
                 Reverse {isMapping ? "mapping" : "merge"} order
               </label>
             </div>
-            {(props.type.toLowerCase() === "album" ||
-              props.type.toLowerCase() === "artist") && (
+            {!isMapping && type !== "track" && (
               <div className="flex items-center gap-2 mt-3">
                 <input
                   type="checkbox"
@@ -173,7 +173,7 @@ export default function MergeModal(props: Props) {
           </div>
         ) : null}
       </div>
-      {isMapping && !primary && (
+      {isMapping && type === "track" && !primary && (
         <button
           type="button"
           className="mt-4 underline"
@@ -186,35 +186,37 @@ export default function MergeModal(props: Props) {
       {primary && (
         <div className="mt-5">
           <SubHeader>
-            Tracks mapped to{" "}
+            {props.type}s mapped to{" "}
             <Link
               className="underline"
-              to={`/track/${primary.primary_track_id}`}
+              to={`/${type}/${primary.primary_id}`}
               onClick={props.onClose}
             >
-              {primary.primary_track_title}
+              {primary.primary_title}
             </Link>
           </SubHeader>
           <ul className="space-y-2">
             {props.mappings?.map((mapping) => (
               <li
-                key={mapping.track_id}
+                key={mapping.item_id}
                 className="flex flex-wrap items-center justify-between gap-2"
               >
                 <Link
                   className="underline"
-                  to={`/track/${mapping.track_id}`}
+                  to={`/${type}/${mapping.item_id}`}
                   onClick={props.onClose}
                 >
-                  {mapping.track_title}
+                  {mapping.item_title}
                 </Link>
                 <button
                   type="button"
                   className="fg bg rounded p-2 hover:underline"
                   disabled={loading}
-                  aria-label={`Unmap ${mapping.track_title}`}
+                  aria-label={`Unmap ${mapping.item_title}`}
                   onClick={() =>
-                    runAction(() => unmapTrack(mapping.track_id, mapping.primary_track_id))
+                    runAction(() =>
+                      unmapItem(type, mapping.item_id, mapping.primary_id)
+                    )
                   }
                 >
                   Unmap

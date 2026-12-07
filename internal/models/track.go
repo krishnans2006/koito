@@ -23,10 +23,3 @@ type SimpleTrack struct {
 	Artists []SimpleArtist `json:"artists"`
 	Image   ImageList      `json:"image"`
 }
-
-type TrackMapping struct {
-	TrackID           int32  `json:"track_id"`
-	TrackTitle        string `json:"track_title"`
-	PrimaryTrackID    int32  `json:"primary_track_id"`
-	PrimaryTrackTitle string `json:"primary_track_title"`
-}

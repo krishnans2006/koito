@@ -65,9 +65,11 @@ async function getTopAlbums(
   return handleJson<PaginatedResponse<Ranked<Album>>>(r);
 }
 
-function search(q: string, originalTracks = false): Promise<SearchResponse> {
+function search(q: string, original?: ItemType): Promise<SearchResponse> {
   const query = new URLSearchParams({ q });
-  if (originalTracks) query.set("original_tracks", "true");
+  if (original) {
+    query.set("original", original);
+  }
   return fetch(`/apis/web/v1/search?${query}`).then(
     (r) => r.json() as Promise<SearchResponse>,
   );
@@ -96,14 +98,15 @@ function mergeTracks(from: number, to: number): Promise<Response> {
     body: JSON.stringify({ merge_from_id: from }),
   });
 }
-function getTrackMappings(trackId: number): Promise<TrackMapping[]> {
-  return apiFetch<TrackMapping[]>(`/apis/web/v1/track/${trackId}/mappings`);
+function getMappings(type: ItemType, id: number): Promise<ItemMapping[]> {
+  return apiFetch<ItemMapping[]>(`/apis/web/v1/${type}/${id}/mappings`);
 }
-function mapTrack(from: number, to: number): Promise<Response> {
-  return fetch(`/apis/web/v1/track/${to}/mappings`, {
+
+function mapItem(type: ItemType, from: number, to: number): Promise<Response> {
+  return fetch(`/apis/web/v1/${type}/${to}/mappings`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ track_id: from }),
+    body: JSON.stringify({ item_id: from }),
   });
 }
 type PrimaryTrackMetadata = {
@@ -125,8 +128,8 @@ async function createPrimaryTrack(
   return handleJson<{ id: number }>(response);
 }
 
-function unmapTrack(from: number, to: number): Promise<Response> {
-  return fetch(`/apis/web/v1/track/${to}/mappings/${from}`, {
+function unmapItem(type: ItemType, from: number, to: number): Promise<Response> {
+  return fetch(`/apis/web/v1/${type}/${to}/mappings/${from}`, {
     method: "DELETE",
   });
 }
@@ -344,10 +347,10 @@ export {
   search,
   replaceImage,
   mergeTracks,
-  getTrackMappings,
-  mapTrack,
+  getMappings,
+  mapItem,
   createPrimaryTrack,
-  unmapTrack,
+  unmapItem,
   mergeAlbums,
   mergeArtists,
   imageUrl,
@@ -380,11 +383,12 @@ type ImageList = {
   large: string;
   xl: string;
 };
-type TrackMapping = {
-  track_id: number;
-  track_title: string;
-  primary_track_id: number;
-  primary_track_title: string;
+type ItemType = "artist" | "album" | "track";
+type ItemMapping = {
+  item_id: number;
+  item_title: string;
+  primary_id: number;
+  primary_title: string;
 };
 type Track = {
   id: number;
@@ -530,7 +534,8 @@ export type {
   getActivityArgs,
   getInterestArgs,
   Track,
-  TrackMapping,
+  ItemType,
+  ItemMapping,
   Artist,
   Album,
   Listen,

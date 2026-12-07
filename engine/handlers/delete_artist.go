@@ -31,6 +31,7 @@ func DeleteArtistHandler(store db.ArtistStore) http.HandlerFunc {
 			return
 		}
 
+		statsCacheVersion.Add(1)
 		l.Debug().Msgf("DeleteArtistHandler: Successfully deleted artist with ID %d", artistID)
 		w.WriteHeader(http.StatusNoContent)
 	}

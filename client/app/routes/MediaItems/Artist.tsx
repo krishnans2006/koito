@@ -1,6 +1,6 @@
 import { useLoaderData, type LoaderFunctionArgs } from "react-router";
 import TopTracks from "~/components/TopTracks";
-import { mergeArtists, type Artist } from "api/api";
+import { getMappings, mergeArtists, type Artist } from "api/api";
 import LastPlayed from "~/components/LastPlayed";
 import MediaLayout from "./MediaLayout";
 import ArtistAlbums from "~/components/ArtistAlbums";
@@ -10,16 +10,21 @@ import InterestGraph from "~/components/InterestGraph";
 import MediaItemNote from "~/components/MediaItemNote";
 
 export async function clientLoader({ params }: LoaderFunctionArgs) {
-  const res = await fetch(`/apis/web/v1/artist/${params.id}`);
+  const [res, mappings] = await Promise.all([
+    fetch(`/apis/web/v1/artist/${params.id}`),
+    getMappings("artist", Number(params.id)),
+  ]);
   if (!res.ok) {
-    throw new Response("Failed to load artist", { status: 500 });
+    throw new Response("Failed to load artist", { status: res.status });
   }
   const artist: Artist = await res.json();
-  return artist;
+  return { artist, mappings };
 }
 
 export default function Artist() {
-  const artist = useLoaderData() as Artist;
+  const { artist, mappings } = useLoaderData<typeof clientLoader>();
+  const primaryID =
+    mappings.find((m) => m.item_id === artist.id)?.primary_id ?? artist.id;
   const period = "all_time";
 
   let index = artist.aliases.indexOf(artist.name);
@@ -41,6 +46,7 @@ export default function Artist() {
       firstListen={artist.first_listen}
       imgItemId={artist.id}
       mergeFunc={mergeArtists}
+      mappings={mappings}
       mergeCleanerFunc={(r, id) => {
         r.albums = [];
         r.tracks = [];
@@ -59,26 +65,26 @@ export default function Artist() {
             <TopTracks
               limit={8}
               period={period}
-              artistId={artist.id}
+              artistId={primaryID}
               showSeeMore
               className="max-w-[750px] lg:max-w-[450px]"
             />
             <div className="min-w-[350px] flex-1">
               <LastPlayed
                 limit={11}
-                artistId={artist.id}
+                artistId={primaryID}
                 showNowPlaying
                 showSeeMore
               />
             </div>
           </div>
           <div className="flex flex-wrap gap-10">
-            <InterestGraph type="artist" id={artist.id} />
-            <ActivityGrid configurable artistId={artist.id} />
+            <InterestGraph type="artist" id={primaryID} />
+            <ActivityGrid configurable artistId={primaryID} />
           </div>
         </div>
         <ArtistAlbums
-          artistId={artist.id}
+          artistId={primaryID}
           name={artist.name}
           period="all_time"
         />

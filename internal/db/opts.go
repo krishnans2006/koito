@@ -8,19 +8,21 @@ import (
 )
 
 type GetAlbumOpts struct {
-	ID            int32
-	MusicBrainzID uuid.UUID
-	ArtistID      int32
-	Title         string
-	Titles        []string
-	Image         uuid.UUID
+	ID             int32
+	ResolveMapping bool
+	MusicBrainzID  uuid.UUID
+	ArtistID       int32
+	Title          string
+	Titles         []string
+	Image          uuid.UUID
 }
 
 type GetArtistOpts struct {
-	ID            int32
-	MusicBrainzID uuid.UUID
-	Name          string
-	Image         uuid.UUID
+	ID             int32
+	ResolveMapping bool
+	MusicBrainzID  uuid.UUID
+	Name           string
+	Image          uuid.UUID
 }
 
 type GetTrackOpts struct {

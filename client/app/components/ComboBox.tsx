@@ -14,14 +14,14 @@ export default function ComboBox({ onSelection, filterFunction }: Props) {
 
   useEffect(() => {
     if (deferredQuery) {
-      search(deferredQuery).then((r) => {
+      search(deferredQuery, "artist").then((r) => {
         const filtered = filterFunction(r);
         setData([...filtered.artists, ...filtered.albums, ...filtered.tracks]);
       });
     }
   }, [deferredQuery]);
 
-  const { isOpen, getMenuProps, getInputProps, getItemProps, selectedItem } =
+  const { isOpen, getMenuProps, getInputProps, getItemProps } =
     useCombobox({
       items: data,
       itemToString(item) {
@@ -33,7 +33,7 @@ export default function ComboBox({ onSelection, filterFunction }: Props) {
       onSelectedItemChange: ({ selectedItem: newSelectedItem }) => {
         if (newSelectedItem) {
           setQuery(newSelectedItem.name);
-          onSelection(selectedItem);
+          onSelection(newSelectedItem);
         }
       },
     });

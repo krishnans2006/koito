@@ -24,7 +24,7 @@ type ArtistStore interface {
 	DeleteArtist(ctx context.Context, id int32) error
 	DeleteArtistAlias(ctx context.Context, id int32, alias string) error
 	MergeArtists(ctx context.Context, fromId, toId int32, replaceImage bool) error
-	SearchArtists(ctx context.Context, q string) ([]*models.Artist, error)
+	SearchArtists(ctx context.Context, q string, original bool) ([]*models.Artist, error)
 	CountArtists(ctx context.Context, timeframe Timeframe) (int64, error)
 	CountNewArtists(ctx context.Context, timeframe Timeframe) (int64, error)
 	ArtistsWithoutImages(ctx context.Context, from int32) ([]*models.Artist, error)
@@ -43,7 +43,7 @@ type AlbumStore interface {
 	DeleteAlbum(ctx context.Context, id int32) error
 	DeleteAlbumAlias(ctx context.Context, id int32, alias string) error
 	MergeAlbums(ctx context.Context, fromId, toId int32, replaceImage bool) error
-	SearchAlbums(ctx context.Context, q string) ([]*models.Album, error)
+	SearchAlbums(ctx context.Context, q string, original bool) ([]*models.Album, error)
 	CountAlbums(ctx context.Context, timeframe Timeframe) (int64, error)
 	CountNewAlbums(ctx context.Context, timeframe Timeframe) (int64, error)
 	AlbumsWithoutImages(ctx context.Context, from int32) ([]*models.Album, error)
@@ -67,11 +67,14 @@ type TrackStore interface {
 	AddArtistsToAlbum(ctx context.Context, opts AddArtistsToAlbumOpts) error
 }
 
-type TrackMappingStore interface {
+type PrimaryTrackStore interface {
 	CreatePrimaryTrack(ctx context.Context, sourceID int32, opts CreatePrimaryTrackOpts) (int32, error)
-	MapTrack(ctx context.Context, fromID, toID int32) error
-	UnmapTrack(ctx context.Context, fromID, toID int32) error
-	GetTrackMappings(ctx context.Context, id int32) ([]models.TrackMapping, error)
+}
+
+type ItemMappingStore interface {
+	MapItem(ctx context.Context, item ItemType, fromID, toID int32) error
+	UnmapItem(ctx context.Context, item ItemType, fromID, toID int32) error
+	GetItemMappings(ctx context.Context, item ItemType, id int32) ([]models.ItemMapping, error)
 }
 
 type ListenStore interface {
@@ -121,7 +124,8 @@ type DB interface {
 	ArtistStore
 	AlbumStore
 	TrackStore
-	TrackMappingStore
+	PrimaryTrackStore
+	ItemMappingStore
 	VisibilityStore
 	ListenStore
 	UserStore

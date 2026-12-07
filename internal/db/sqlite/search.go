@@ -37,16 +37,17 @@ func sliceTopN[T any](candidates []T, scoreOf func(T) float64, n int) []T {
 	return candidates
 }
 
-func (s *Sqlite) SearchArtists(ctx context.Context, q string) ([]*models.Artist, error) {
+func (s *Sqlite) SearchArtists(ctx context.Context, q string, original bool) ([]*models.Artist, error) {
 	rows, err := s.db.QueryContext(ctx, `
 		SELECT DISTINCT a.id, awn.name, a.musicbrainz_id, a.image
 		FROM artist_aliases aa
-		JOIN artists_with_name awn ON aa.artist_id = awn.id
+		LEFT JOIN artist_mappings m ON NOT ? AND m.artist_id = aa.artist_id
+		JOIN artists_with_name awn ON awn.id = COALESCE(m.primary_artist_id, aa.artist_id)
 		JOIN artists a ON a.id = awn.id
 		WHERE (aa.alias LIKE ? OR aa.alias LIKE ?)`+
-		guestFilter(ctx, "a.id NOT IN (SELECT artist_id FROM hidden_artists)")+`
+		guestFilter(ctx, "aa.artist_id NOT IN (SELECT artist_id FROM guest_hidden_artists)")+`
 		LIMIT 50`,
-		q+"%", "%"+q+"%",
+		original, q+"%", "%"+q+"%",
 	)
 	if err != nil {
 		return nil, fmt.Errorf("SearchArtists: %w", err)
@@ -86,15 +87,16 @@ func (s *Sqlite) SearchArtists(ctx context.Context, q string) ([]*models.Artist,
 	return out, nil
 }
 
-func (s *Sqlite) SearchAlbums(ctx context.Context, q string) ([]*models.Album, error) {
+func (s *Sqlite) SearchAlbums(ctx context.Context, q string, original bool) ([]*models.Album, error) {
 	rows, err := s.db.QueryContext(ctx, `
 		SELECT DISTINCT r.id, r.title, r.musicbrainz_id, r.image, r.various_artists
 		FROM release_aliases ra
-		JOIN releases_with_title r ON ra.release_id = r.id
+		LEFT JOIN album_mappings m ON NOT ? AND m.release_id = ra.release_id
+		JOIN releases_with_title r ON r.id = COALESCE(m.primary_release_id, ra.release_id)
 		WHERE (ra.alias LIKE ? OR ra.alias LIKE ?)`+
-		guestFilter(ctx, "r.id NOT IN (SELECT release_id FROM guest_hidden_albums)")+`
+		guestFilter(ctx, "ra.release_id NOT IN (SELECT release_id FROM guest_hidden_albums)")+`
 		LIMIT 50`,
-		q+"%", "%"+q+"%",
+		original, q+"%", "%"+q+"%",
 	)
 	if err != nil {
 		return nil, fmt.Errorf("SearchAlbums: %w", err)

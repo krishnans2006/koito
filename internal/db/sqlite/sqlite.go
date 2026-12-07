@@ -107,45 +107,22 @@ func (s *Sqlite) Close(_ context.Context) {
 	s.db.Close()
 }
 
-// artistsForTrack fetches artists for a track as []models.SimpleArtist,
-// replacing the PG get_artists_for_track() function.
 func (s *Sqlite) artistsForTrack(ctx context.Context, trackID int32) ([]models.SimpleArtist, error) {
-	rows, err := s.db.QueryContext(ctx, `
-		SELECT a.id, awn.name, at2.is_primary
-		FROM artist_tracks at2
-		JOIN artists_with_name awn ON awn.id = at2.artist_id
-		JOIN artists a ON a.id = at2.artist_id
-		WHERE at2.track_id = ?
-		ORDER BY at2.is_primary DESC, awn.name`,
-		trackID,
-	)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var artists []models.SimpleArtist
-	for rows.Next() {
-		var a models.SimpleArtist
-		var isPrimary int
-		if err := rows.Scan(&a.ID, &a.Name, &isPrimary); err != nil {
-			return nil, err
-		}
-		artists = append(artists, a)
-	}
-	return artists, rows.Err()
+	return s.simpleArtists(ctx, trackID, "mapped_artist_tracks", "track_id")
 }
 
-// artistsForRelease fetches artists for a release as []models.SimpleArtist,
-// replacing the PG get_artists_for_release() function.
 func (s *Sqlite) artistsForRelease(ctx context.Context, releaseID int32) ([]models.SimpleArtist, error) {
+	return s.simpleArtists(ctx, releaseID, "mapped_artist_releases", "release_id")
+}
+
+func (s *Sqlite) simpleArtists(ctx context.Context, id int32, table, key string) ([]models.SimpleArtist, error) {
 	rows, err := s.db.QueryContext(ctx, `
-		SELECT a.id, awn.name, ar.is_primary
-		FROM artist_releases ar
-		JOIN artists_with_name awn ON awn.id = ar.artist_id
-		JOIN artists a ON a.id = ar.artist_id
-		WHERE ar.release_id = ?
-		ORDER BY ar.is_primary DESC, awn.name`,
-		releaseID,
+		SELECT a.id, a.name
+		FROM `+table+` credits
+		JOIN artists_with_name a ON a.id = credits.artist_id
+		WHERE credits.`+key+` = ?
+		ORDER BY credits.is_primary DESC, a.name`,
+		id,
 	)
 	if err != nil {
 		return nil, err
@@ -154,8 +131,7 @@ func (s *Sqlite) artistsForRelease(ctx context.Context, releaseID int32) ([]mode
 	var artists []models.SimpleArtist
 	for rows.Next() {
 		var a models.SimpleArtist
-		var isPrimary int
-		if err := rows.Scan(&a.ID, &a.Name, &isPrimary); err != nil {
+		if err := rows.Scan(&a.ID, &a.Name); err != nil {
 			return nil, err
 		}
 		artists = append(artists, a)
@@ -251,9 +227,8 @@ func parseNullableUUID(s sql.NullString) *uuid.UUID {
 	return &u
 }
 
-// cleanOrphanedEntries removes tracks with no listens, cleans artist_release
-// associations where the artist has no tracks in the release, and removes
-// artists with no tracks. Mirrors PG CleanOrphanedEntries + the orphan trigger.
+// cleanOrphanedEntries removes unused records, preserving mapping endpoints
+// and the album credits they need even if they have no original plays.
 func cleanOrphanedEntries(ctx context.Context, tx *sql.Tx) error {
 	// delete tracks with no listens (e.g. the "from" track after a merge)
 	if _, err := tx.ExecContext(ctx,
@@ -267,7 +242,9 @@ func cleanOrphanedEntries(ctx context.Context, tx *sql.Tx) error {
 	// the trigger trg_delete_orphan_releases then removes fully-empty releases
 	if _, err := tx.ExecContext(ctx, `
 		DELETE FROM artist_releases
-		WHERE NOT EXISTS (
+		WHERE release_id NOT IN (SELECT release_id FROM album_mappings)
+		AND release_id NOT IN (SELECT primary_release_id FROM album_mappings)
+		AND NOT EXISTS (
 			SELECT 1 FROM artist_tracks at2
 			JOIN tracks t ON at2.track_id = t.id
 			WHERE at2.artist_id = artist_releases.artist_id
@@ -277,7 +254,14 @@ func cleanOrphanedEntries(ctx context.Context, tx *sql.Tx) error {
 	}
 	// delete artists with no remaining track associations
 	if _, err := tx.ExecContext(ctx,
-		`DELETE FROM artists WHERE id NOT IN (SELECT DISTINCT artist_id FROM artist_tracks)`); err != nil {
+		`DELETE FROM artists
+		WHERE id NOT IN (SELECT artist_id FROM artist_tracks)
+		  AND id NOT IN (SELECT artist_id FROM artist_mappings)
+		  AND id NOT IN (SELECT primary_artist_id FROM artist_mappings)
+		  AND id NOT IN (
+			SELECT artist_id FROM artist_releases
+			WHERE release_id IN (SELECT release_id FROM album_mappings UNION SELECT primary_release_id FROM album_mappings)
+		  )`); err != nil {
 		return err
 	}
 	return nil

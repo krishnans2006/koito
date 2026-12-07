@@ -31,6 +31,7 @@ func DeleteAlbumHandler(store db.AlbumStore) http.HandlerFunc {
 			return
 		}
 
+		statsCacheVersion.Add(1)
 		l.Debug().Msgf("DeleteAlbumHandler: Successfully deleted album with ID %d", albumID)
 		w.WriteHeader(http.StatusNoContent)
 	}

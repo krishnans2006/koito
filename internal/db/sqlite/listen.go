@@ -60,73 +60,35 @@ func (s *Sqlite) GetListensPaginated(ctx context.Context, opts db.GetItemsOpts) 
 	offset := (opts.Page - 1) * opts.Limit
 	t1, t2 := db.TimeframeToTimeRange(opts.Timeframe)
 
-	// Count queries run first, before any main rows query is opened, so
-	// they never compete with an open *sql.Rows for the single connection.
-	var count int64
+	var join, filter string
+	args := []any{t1.Unix(), t2.Unix()}
 	switch {
 	case opts.TrackID > 0:
-		s.db.QueryRowContext(ctx,
-			`SELECT COUNT(*) FROM `+mappedListens(ctx)+` WHERE listened_at BETWEEN ? AND ? AND track_id = `+mappedTrackID(ctx),
-			t1.Unix(), t2.Unix(), sql.Named("track_id", opts.TrackID)).Scan(&count)
+		filter = " AND l.track_id = " + trackMapping.boundID(ctx, true)
+		args = append(args, sql.Named("track_id", opts.TrackID))
 	case opts.AlbumID > 0:
-		s.db.QueryRowContext(ctx, `
-			SELECT COUNT(*) FROM `+mappedListens(ctx)+` l JOIN tracks t ON l.track_id = t.id
-			WHERE l.listened_at BETWEEN ? AND ? AND t.release_id = ?`,
-			t1.Unix(), t2.Unix(), opts.AlbumID).Scan(&count)
+		join = " JOIN mapped_tracks mt ON l.track_id = mt.id"
+		filter = " AND mt.release_id = " + albumMapping.boundID(ctx, true)
+		args = append(args, sql.Named("release_id", opts.AlbumID))
 	case opts.ArtistID > 0:
-		s.db.QueryRowContext(ctx, `
-			SELECT COUNT(*) FROM `+mappedListens(ctx)+` l JOIN artist_tracks at2 ON l.track_id = at2.track_id
-			WHERE l.listened_at BETWEEN ? AND ? AND at2.artist_id = ?`,
-			t1.Unix(), t2.Unix(), opts.ArtistID).Scan(&count)
-	default:
-		s.db.QueryRowContext(ctx,
-			`SELECT COUNT(*) FROM `+mappedListens(ctx)+` WHERE listened_at BETWEEN ? AND ?`,
-			t1.Unix(), t2.Unix()).Scan(&count)
+		join = " JOIN mapped_artist_tracks at2 ON l.track_id = at2.track_id"
+		filter = " AND at2.artist_id = " + artistMapping.boundID(ctx, true)
+		args = append(args, sql.Named("artist_id", opts.ArtistID))
 	}
+	where := " WHERE l.listened_at BETWEEN ? AND ?" + filter
 
-	// Open and fully drain the main rows query, then close before any
-	// sub-queries so the connection is free for artistsForTrack.
-	var rows *sql.Rows
-	var err error
-	switch {
-	case opts.TrackID > 0:
-		rows, err = s.db.QueryContext(ctx, `
-			SELECT l.listened_at, l.track_id, l.original_track_id, t.title
-			FROM `+mappedListens(ctx)+` l
-			JOIN tracks_with_title t ON l.track_id = t.id
-			WHERE l.listened_at BETWEEN ? AND ? AND l.track_id = `+mappedTrackID(ctx)+`
-			ORDER BY l.listened_at DESC, l.original_track_id LIMIT ? OFFSET ?`,
-			t1.Unix(), t2.Unix(), sql.Named("track_id", opts.TrackID), opts.Limit, offset,
-		)
-	case opts.AlbumID > 0:
-		rows, err = s.db.QueryContext(ctx, `
-			SELECT l.listened_at, l.track_id, l.original_track_id, t.title
-			FROM `+mappedListens(ctx)+` l
-			JOIN tracks_with_title t ON l.track_id = t.id
-			WHERE l.listened_at BETWEEN ? AND ? AND t.release_id = ?
-			ORDER BY l.listened_at DESC, l.original_track_id LIMIT ? OFFSET ?`,
-			t1.Unix(), t2.Unix(), opts.AlbumID, opts.Limit, offset,
-		)
-	case opts.ArtistID > 0:
-		rows, err = s.db.QueryContext(ctx, `
-			SELECT l.listened_at, l.track_id, l.original_track_id, t.title
-			FROM `+mappedListens(ctx)+` l
-			JOIN tracks_with_title t ON l.track_id = t.id
-			JOIN artist_tracks at2 ON t.id = at2.track_id
-			WHERE l.listened_at BETWEEN ? AND ? AND at2.artist_id = ?
-			ORDER BY l.listened_at DESC, l.original_track_id LIMIT ? OFFSET ?`,
-			t1.Unix(), t2.Unix(), opts.ArtistID, opts.Limit, offset,
-		)
-	default:
-		rows, err = s.db.QueryContext(ctx, `
-			SELECT l.listened_at, l.track_id, l.original_track_id, t.title
-			FROM `+mappedListens(ctx)+` l
-			JOIN tracks_with_title t ON l.track_id = t.id
-			WHERE l.listened_at BETWEEN ? AND ?
-			ORDER BY l.listened_at DESC, l.original_track_id LIMIT ? OFFSET ?`,
-			t1.Unix(), t2.Unix(), opts.Limit, offset,
-		)
+	var count int64
+	if err := s.db.QueryRowContext(ctx,
+		`SELECT COUNT(*) FROM `+mappedListens(ctx)+` l`+join+where, args...).Scan(&count); err != nil {
+		return nil, fmt.Errorf("GetListensPaginated: count: %w", err)
 	}
+	rows, err := s.db.QueryContext(ctx, `
+		SELECT l.listened_at, l.track_id, l.original_track_id, t.title
+		FROM `+mappedListens(ctx)+` l
+		JOIN tracks_with_title t ON l.track_id = t.id`+join+where+`
+		ORDER BY l.listened_at DESC, l.original_track_id LIMIT ? OFFSET ?`,
+		append(args, opts.Limit, offset)...,
+	)
 	if err != nil {
 		return nil, fmt.Errorf("GetListensPaginated: %w", err)
 	}
@@ -185,7 +147,7 @@ func (s *Sqlite) imageForTrack(ctx context.Context, trackId int32) (*uuid.UUID, 
 	row := s.db.QueryRowContext(ctx, `
 		SELECT r.image
 		FROM releases r
-		JOIN tracks t ON r.id = t.release_id
+		JOIN mapped_tracks t ON r.id = t.release_id
 		WHERE t.id = ? AND r.image IS NOT NULL`,
 		trackId,
 	)

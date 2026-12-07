@@ -71,7 +71,7 @@ func (s *Sqlite) CreatePrimaryTrack(ctx context.Context, sourceID int32, opts db
 	if err != nil {
 		return 0, err
 	}
-	if err := insertTrackMapping(ctx, tx, sourceID, id); err != nil {
+	if err := insertMapping(ctx, tx, trackMapping, sourceID, id); err != nil {
 		return 0, err
 	}
 	return id, tx.Commit()

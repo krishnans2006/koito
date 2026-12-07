@@ -31,25 +31,25 @@ func (s *Sqlite) GetListenActivity(ctx context.Context, opts db.ListenActivityOp
 		rows, err = s.db.QueryContext(ctx, `
 			SELECT (l.listened_at / 3600) * 3600 AS hour_bucket, COUNT(*) AS listen_count
 			FROM `+mappedListens(ctx)+` l
-			JOIN artist_tracks at2 ON l.track_id = at2.track_id
-			WHERE l.listened_at >= ? AND l.listened_at < ? AND at2.artist_id = ?
+			JOIN mapped_artist_tracks at2 ON l.track_id = at2.track_id
+			WHERE l.listened_at >= ? AND l.listened_at < ? AND at2.artist_id = `+artistMapping.boundID(ctx, true)+`
 			GROUP BY hour_bucket`,
-			t1.Unix(), t2.Unix(), opts.ArtistID,
+			t1.Unix(), t2.Unix(), sql.Named("artist_id", opts.ArtistID),
 		)
 	case opts.AlbumID > 0:
 		rows, err = s.db.QueryContext(ctx, `
 			SELECT (l.listened_at / 3600) * 3600 AS hour_bucket, COUNT(*) AS listen_count
 			FROM `+mappedListens(ctx)+` l
-			JOIN tracks t ON l.track_id = t.id
-			WHERE l.listened_at >= ? AND l.listened_at < ? AND t.release_id = ?
+			JOIN mapped_tracks t ON l.track_id = t.id
+			WHERE l.listened_at >= ? AND l.listened_at < ? AND t.release_id = `+albumMapping.boundID(ctx, true)+`
 			GROUP BY hour_bucket`,
-			t1.Unix(), t2.Unix(), opts.AlbumID,
+			t1.Unix(), t2.Unix(), sql.Named("release_id", opts.AlbumID),
 		)
 	case opts.TrackID > 0:
 		rows, err = s.db.QueryContext(ctx, `
 			SELECT (listened_at / 3600) * 3600 AS hour_bucket, COUNT(*) AS listen_count
 			FROM `+mappedListens(ctx)+`
-			WHERE listened_at >= ? AND listened_at < ? AND track_id = `+mappedTrackID(ctx)+`
+			WHERE listened_at >= ? AND listened_at < ? AND track_id = `+trackMapping.boundID(ctx, true)+`
 			GROUP BY hour_bucket`,
 			t1.Unix(), t2.Unix(), sql.Named("track_id", opts.TrackID),
 		)
@@ -123,27 +123,27 @@ func (s *Sqlite) GetListenStreak(ctx context.Context, opts db.ListenActivityOpts
 		rows, err = s.db.QueryContext(ctx, `
 			SELECT (l.listened_at / 3600) * 3600 AS hour_bucket
 			FROM `+mappedListens(ctx)+` l
-			JOIN artist_tracks at2 ON l.track_id = at2.track_id
-			WHERE l.listened_at <= ? AND at2.artist_id = ?
+			JOIN mapped_artist_tracks at2 ON l.track_id = at2.track_id
+			WHERE l.listened_at <= ? AND at2.artist_id = `+artistMapping.boundID(ctx, true)+`
 			GROUP BY hour_bucket
 			ORDER BY hour_bucket DESC`,
-			endOfToday.Unix(), opts.ArtistID,
+			endOfToday.Unix(), sql.Named("artist_id", opts.ArtistID),
 		)
 	case opts.AlbumID > 0:
 		rows, err = s.db.QueryContext(ctx, `
 			SELECT (l.listened_at / 3600) * 3600 AS hour_bucket
 			FROM `+mappedListens(ctx)+` l
-			JOIN tracks t ON l.track_id = t.id
-			WHERE l.listened_at <= ? AND t.release_id = ?
+			JOIN mapped_tracks t ON l.track_id = t.id
+			WHERE l.listened_at <= ? AND t.release_id = `+albumMapping.boundID(ctx, true)+`
 			GROUP BY hour_bucket
 			ORDER BY hour_bucket DESC`,
-			endOfToday.Unix(), opts.AlbumID,
+			endOfToday.Unix(), sql.Named("release_id", opts.AlbumID),
 		)
 	case opts.TrackID > 0:
 		rows, err = s.db.QueryContext(ctx, `
 			SELECT (listened_at / 3600) * 3600 AS hour_bucket
 			FROM `+mappedListens(ctx)+`
-			WHERE listened_at <= ? AND track_id = `+mappedTrackID(ctx)+`
+			WHERE listened_at <= ? AND track_id = `+trackMapping.boundID(ctx, true)+`
 			GROUP BY hour_bucket
 			ORDER BY hour_bucket DESC`,
 			endOfToday.Unix(), sql.Named("track_id", opts.TrackID),
@@ -252,27 +252,27 @@ func (s *Sqlite) GetLongestListenStreak(ctx context.Context, opts db.ListenActiv
 		rows, err = s.db.QueryContext(ctx, `
 			SELECT (l.listened_at / 3600) * 3600 AS hour_bucket
 			FROM `+mappedListens(ctx)+` l
-			JOIN artist_tracks at2 ON l.track_id = at2.track_id
-			WHERE l.listened_at <= ? AND at2.artist_id = ?
+			JOIN mapped_artist_tracks at2 ON l.track_id = at2.track_id
+			WHERE l.listened_at <= ? AND at2.artist_id = `+artistMapping.boundID(ctx, true)+`
 			GROUP BY hour_bucket
 			ORDER BY hour_bucket DESC`,
-			endOfToday.Unix(), opts.ArtistID,
+			endOfToday.Unix(), sql.Named("artist_id", opts.ArtistID),
 		)
 	case opts.AlbumID > 0:
 		rows, err = s.db.QueryContext(ctx, `
 			SELECT (l.listened_at / 3600) * 3600 AS hour_bucket
 			FROM `+mappedListens(ctx)+` l
-			JOIN tracks t ON l.track_id = t.id
-			WHERE l.listened_at <= ? AND t.release_id = ?
+			JOIN mapped_tracks t ON l.track_id = t.id
+			WHERE l.listened_at <= ? AND t.release_id = `+albumMapping.boundID(ctx, true)+`
 			GROUP BY hour_bucket
 			ORDER BY hour_bucket DESC`,
-			endOfToday.Unix(), opts.AlbumID,
+			endOfToday.Unix(), sql.Named("release_id", opts.AlbumID),
 		)
 	case opts.TrackID > 0:
 		rows, err = s.db.QueryContext(ctx, `
 			SELECT (listened_at / 3600) * 3600 AS hour_bucket
 			FROM `+mappedListens(ctx)+`
-			WHERE listened_at <= ? AND track_id = `+mappedTrackID(ctx)+`
+			WHERE listened_at <= ? AND track_id = `+trackMapping.boundID(ctx, true)+`
 			GROUP BY hour_bucket
 			ORDER BY hour_bucket DESC`,
 			endOfToday.Unix(), sql.Named("track_id", opts.TrackID),

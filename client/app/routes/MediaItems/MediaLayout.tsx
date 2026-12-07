@@ -1,11 +1,12 @@
 import React, { useEffect, useState } from "react";
 import { average } from "color.js";
 import {
-  mapTrack,
+  mapItem,
   setItemHidden,
   type ImageList,
   type SearchResponse,
-  type TrackMapping,
+  type ItemMapping,
+  type ItemType,
 } from "api/api";
 import ImageDropHandler from "~/components/ImageDropHandler";
 import {
@@ -52,7 +53,7 @@ interface Props {
   firstListen: number; // unix
   imgItemId: number;
   mergeFunc: MergeFunc;
-  trackMappings?: TrackMapping[];
+  mappings: ItemMapping[];
   mergeCleanerFunc: MergeSearchCleanerFunc;
   children: React.ReactNode;
   subContent: React.ReactNode;
@@ -68,6 +69,8 @@ export default function MediaLayout(props: Props) {
   const [savingVisibility, setSavingVisibility] = useState(false);
   const [visibilityError, setVisibilityError] = useState("");
   const { user } = useAppContext();
+  const itemType = props.type.toLowerCase() as ItemType;
+  const mapping = props.mappings.find((m) => m.item_id === props.id);
   const VisibilityIcon = props.hidden ? Eye : EyeOff;
   const visibilityAction = props.hidden ? "Show to guests" : "Hide from guests";
 
@@ -76,7 +79,7 @@ export default function MediaLayout(props: Props) {
     setVisibilityError("");
     try {
       const response = await setItemHidden(
-        props.type.toLowerCase(),
+        itemType,
         props.id,
         !props.hidden,
       );
@@ -160,6 +163,17 @@ export default function MediaLayout(props: Props) {
               </h5>
             </div>
             <div className="flex flex-col gap-1.5 items-start">
+              {mapping && (
+                <p>
+                  Mapped to{" "}
+                  <Link
+                    className="hover:underline"
+                    to={`/${itemType}/${mapping.primary_id}`}
+                  >
+                    {mapping.primary_title}
+                  </Link>
+                </p>
+              )}
               {props.subContent}
               {user && props.hidden && <p>Hidden from guests</p>}
               {visibilityError && (
@@ -249,18 +263,16 @@ export default function MediaLayout(props: Props) {
                     className="hover:stroke-(--color-fg-secondary)"
                   />
                 </button>
-                {props.trackMappings && (
-                  <button
-                    title="Map Tracks"
-                    className="hover:cursor-pointer"
-                    onClick={() => setItemAction("map")}
-                  >
-                    <Link2
-                      size={iconSize}
-                      className="hover:stroke-(--color-fg-secondary)"
-                    />
-                  </button>
-                )}
+                <button
+                  title={`Map ${props.type}s`}
+                  className="hover:cursor-pointer"
+                  onClick={() => setItemAction("map")}
+                >
+                  <Link2
+                    size={iconSize}
+                    className="hover:stroke-(--color-fg-secondary)"
+                  />
+                </button>
                 <button
                   type="button"
                   title={visibilityAction}
@@ -301,8 +313,12 @@ export default function MediaLayout(props: Props) {
                   <MergeModal
                     key={`${props.id}-${itemAction}`}
                     currentTitle={props.title}
-                    mergeFunc={itemAction === "map" ? mapTrack : props.mergeFunc}
-                    mappings={itemAction === "map" ? props.trackMappings : undefined}
+                    mergeFunc={
+                      itemAction === "map"
+                        ? (from, to) => mapItem(itemType, from, to)
+                        : props.mergeFunc
+                    }
+                    mappings={itemAction === "map" ? props.mappings : undefined}
                     mergeCleanerFunc={props.mergeCleanerFunc}
                     type={props.type}
                     currentId={props.id}

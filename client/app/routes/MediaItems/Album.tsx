@@ -1,6 +1,6 @@
 import { Link, useLoaderData, type LoaderFunctionArgs } from "react-router";
 import TopTracks from "~/components/TopTracks";
-import { mergeAlbums, type Album } from "api/api";
+import { getMappings, mergeAlbums, type Album } from "api/api";
 import LastPlayed from "~/components/LastPlayed";
 import MediaLayout from "./MediaLayout";
 import ActivityGrid from "~/components/ActivityGrid";
@@ -10,16 +10,21 @@ import MediaItemNote from "~/components/MediaItemNote";
 import ArtistAlbums from "~/components/ArtistAlbums";
 
 export async function clientLoader({ params }: LoaderFunctionArgs) {
-  const res = await fetch(`/apis/web/v1/album/${params.id}`);
+  const [res, mappings] = await Promise.all([
+    fetch(`/apis/web/v1/album/${params.id}`),
+    getMappings("album", Number(params.id)),
+  ]);
   if (!res.ok) {
-    throw new Response("Failed to load album", { status: 500 });
+    throw new Response("Failed to load album", { status: res.status });
   }
   const album: Album = await res.json();
-  return album;
+  return { album, mappings };
 }
 
 export default function Album() {
-  const album = useLoaderData() as Album;
+  const { album, mappings } = useLoaderData<typeof clientLoader>();
+  const primaryID =
+    mappings.find((m) => m.item_id === album.id)?.primary_id ?? album.id;
   const period = "all_time";
 
   console.log(album);
@@ -38,6 +43,7 @@ export default function Album() {
       firstListen={album.first_listen}
       imgItemId={album.id}
       mergeFunc={mergeAlbums}
+      mappings={mappings}
       mergeCleanerFunc={(r, id) => {
         r.artists = [];
         r.tracks = [];
@@ -74,22 +80,22 @@ export default function Album() {
           <TopTracks
             limit={8}
             period={period}
-            albumId={album.id}
+            albumId={primaryID}
             showSeeMore
             className="max-w-[750px] lg:max-w-[450px]"
           />
           <div className="min-w-[350px] flex-1">
             <LastPlayed
               limit={11}
-              albumId={album.id}
+              albumId={primaryID}
               showNowPlaying
               showSeeMore
             />
           </div>
         </div>
         <div className="flex flex-wrap gap-10">
-          <InterestGraph type="album" id={album.id} />
-          <ActivityGrid configurable albumId={album.id} />
+          <InterestGraph type="album" id={primaryID} />
+          <ActivityGrid configurable albumId={primaryID} />
         </div>
       </div>
     </MediaLayout>

@@ -379,12 +379,12 @@ func TestMapTracks(t *testing.T) {
 	doSubmitListens(t)
 
 	const mappingsURL = "/apis/web/v1/track/2/mappings"
-	resp, err := makeAuthRequest(t, "", http.MethodPost, mappingsURL, strings.NewReader(`{"track_id":1}`))
+	resp, err := makeAuthRequest(t, "", http.MethodPost, mappingsURL, strings.NewReader(`{"item_id":1}`))
 	require.NoError(t, err)
 	resp.Body.Close()
 	require.Equal(t, http.StatusUnauthorized, resp.StatusCode)
 
-	resp, err = makeAuthRequest(t, session, http.MethodPost, mappingsURL, strings.NewReader(`{"track_id":1}`))
+	resp, err = makeAuthRequest(t, session, http.MethodPost, mappingsURL, strings.NewReader(`{"item_id":1}`))
 	require.NoError(t, err)
 	resp.Body.Close()
 	require.Equal(t, http.StatusNoContent, resp.StatusCode)
@@ -392,13 +392,21 @@ func TestMapTracks(t *testing.T) {
 	resp, err = http.Get(host() + mappingsURL)
 	require.NoError(t, err)
 	require.Equal(t, http.StatusOK, resp.StatusCode)
-	var mappings []models.TrackMapping
+	var mappings []models.ItemMapping
 	err = json.NewDecoder(resp.Body).Decode(&mappings)
 	resp.Body.Close()
 	require.NoError(t, err)
 	require.Len(t, mappings, 1)
-	require.EqualValues(t, 1, mappings[0].TrackID)
-	require.EqualValues(t, 2, mappings[0].PrimaryTrackID)
+	require.EqualValues(t, 1, mappings[0].ItemID)
+	require.EqualValues(t, 2, mappings[0].PrimaryID)
+
+	const originalSearch = "/search?q=id:1&original=track"
+	raw := getVisibilityJSON[handlers.SearchResults](t, originalSearch, true)
+	require.Len(t, raw.Tracks, 1)
+	require.EqualValues(t, 1, raw.Tracks[0].ID)
+	guest := getVisibilityJSON[handlers.SearchResults](t, originalSearch, false)
+	require.Len(t, guest.Tracks, 1)
+	require.EqualValues(t, 2, guest.Tracks[0].ID)
 
 	checkTrackCount := func(want int64) {
 		t.Helper()
@@ -439,7 +447,7 @@ func TestCreatePrimaryTrack(t *testing.T) {
 	require.NoError(t, json.NewDecoder(resp.Body).Decode(&primary))
 	require.Positive(t, primary.ID)
 	path := fmt.Sprintf("/apis/web/v1/track/%d/mappings", primary.ID)
-	resp, err = makeAuthRequest(t, session, http.MethodPost, path, strings.NewReader(`{"track_id":2}`))
+	resp, err = makeAuthRequest(t, session, http.MethodPost, path, strings.NewReader(`{"item_id":2}`))
 	require.NoError(t, err)
 	resp.Body.Close()
 	require.Equal(t, http.StatusNoContent, resp.StatusCode)
@@ -472,7 +480,7 @@ func TestCreatePrimaryTrack(t *testing.T) {
 	_, err = store.GetArtist(ctx, db.GetArtistOpts{Name: "Conflicting artist"})
 	require.ErrorIs(t, err, db.ErrNotFound)
 
-	require.NoError(t, store.UnmapTrack(ctx, 1, primary.ID))
+	require.NoError(t, store.UnmapItem(ctx, db.ItemTrack, 1, primary.ID))
 	track, err = store.GetTrack(ctx, db.GetTrackOpts{ID: primary.ID})
 	require.NoError(t, err)
 	require.EqualValues(t, 1, track.ListenCount)
