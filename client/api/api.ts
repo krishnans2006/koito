@@ -393,6 +393,7 @@ type ItemMapping = {
 type Track = {
   id: number;
   hidden?: boolean;
+  mapped?: boolean;
   title: string;
   artists: SimpleArtists[];
   listen_count: number;
@@ -412,6 +413,7 @@ type SimpleTrack = {
 type Artist = {
   id: number;
   hidden?: boolean;
+  mapped?: boolean;
   name: string;
   image: ImageList;
   aliases: string[];
@@ -425,6 +427,7 @@ type Artist = {
 type Album = {
   id: number;
   hidden?: boolean;
+  mapped?: boolean;
   title: string;
   image: ImageList;
   listen_count: number;

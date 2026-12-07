@@ -14,4 +14,5 @@ type Album struct {
 	FirstListen    int64          `json:"first_listen"`
 	AllTimeRank    int64          `json:"all_time_rank"`
 	Hidden         bool           `json:"hidden,omitempty"`
+	Mapped         bool           `json:"mapped,omitempty"`
 }

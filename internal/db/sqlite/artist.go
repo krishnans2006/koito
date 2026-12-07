@@ -41,18 +41,19 @@ func (s *Sqlite) GetArtist(ctx context.Context, opts db.GetArtistOpts) (*models.
 
 	var mbzID, image, imageSrc sql.NullString
 	var name, aliasesConcat sql.NullString
-	var hidden bool
+	var hidden, mapped bool
 	err := s.db.QueryRowContext(ctx, `
 		SELECT a.id, a.musicbrainz_id, a.image, a.image_source, awn.name,
 		       group_concat(aa.alias, '||') AS aliases,
-		       EXISTS (SELECT 1 FROM hidden_artists h WHERE h.artist_id = a.id)
+		       EXISTS (SELECT 1 FROM hidden_artists h WHERE h.artist_id = a.id),
+		       EXISTS (SELECT 1 FROM artist_mappings WHERE artist_id = a.id)
 		FROM artists_with_name awn
 		JOIN artists a ON a.id = awn.id
 		LEFT JOIN artist_aliases aa ON aa.artist_id = a.id
 		WHERE a.id = `+artistMapping.boundID(ctx, opts.ResolveMapping)+`
 		GROUP BY a.id`,
 		sql.Named("artist_id", opts.ID),
-	).Scan(&opts.ID, &mbzID, &image, &imageSrc, &name, &aliasesConcat, &hidden)
+	).Scan(&opts.ID, &mbzID, &image, &imageSrc, &name, &aliasesConcat, &hidden, &mapped)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, fmt.Errorf("GetArtist: %w", db.ErrNotFound)
 	}
@@ -73,6 +74,7 @@ func (s *Sqlite) GetArtist(ctx context.Context, opts db.GetArtistOpts) (*models.
 		Aliases: aliases,
 		Image:   catalog.BuildImageList(parseNullableUUID(image)),
 		Hidden:  hidden,
+		Mapped:  mapped,
 	}
 	primaryID := artistMapping.boundID(ctx, true)
 	arg := sql.Named("artist_id", artist.ID)

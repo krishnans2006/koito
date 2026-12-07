@@ -404,9 +404,11 @@ func TestMapTracks(t *testing.T) {
 	raw := getVisibilityJSON[handlers.SearchResults](t, originalSearch, true)
 	require.Len(t, raw.Tracks, 1)
 	require.EqualValues(t, 1, raw.Tracks[0].ID)
+	require.True(t, raw.Tracks[0].Mapped)
 	guest := getVisibilityJSON[handlers.SearchResults](t, originalSearch, false)
 	require.Len(t, guest.Tracks, 1)
 	require.EqualValues(t, 2, guest.Tracks[0].ID)
+	require.False(t, guest.Tracks[0].Mapped)
 
 	checkTrackCount := func(want int64) {
 		t.Helper()

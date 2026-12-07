@@ -12,9 +12,15 @@ interface Props {
   data?: SearchResponse;
   onSelect: Function;
   selectorMode?: boolean;
+  showMappingStatus?: boolean;
 }
 
-export default function SearchResults({ data, onSelect, selectorMode }: Props) {
+export default function SearchResults({
+  data,
+  onSelect,
+  selectorMode,
+  showMappingStatus,
+}: Props) {
   const [selected, setSelected] = useState(0);
 
   const selectItem = (title: string, id: number) => {
@@ -58,6 +64,7 @@ export default function SearchResults({ data, onSelect, selectorMode }: Props) {
                   id={artist.id}
                   onClick={() => selectItem(artist.name, artist.id)}
                   text={artist.name}
+                  mapped={showMappingStatus && artist.mapped}
                   img={artist.image.small}
                   active={selected === artist.id}
                 />
@@ -84,6 +91,7 @@ export default function SearchResults({ data, onSelect, selectorMode }: Props) {
                 id={album.id}
                 onClick={() => selectItem(album.title, album.id)}
                 text={album.title}
+                mapped={showMappingStatus && album.mapped}
                 subtext={
                   album.is_various_artists
                     ? "Various Artists"
@@ -119,6 +127,7 @@ export default function SearchResults({ data, onSelect, selectorMode }: Props) {
                 id={track.id}
                 onClick={() => selectItem(track.title, track.id)}
                 text={track.title}
+                mapped={showMappingStatus && track.mapped}
                 subtext={track.artists.map((a) => a.name).join(", ")}
                 img={track.image.small}
                 active={selected === track.id}

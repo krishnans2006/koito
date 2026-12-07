@@ -63,6 +63,7 @@ func (s *Sqlite) getTrackByID(ctx context.Context, id int32, resolveMapping bool
 		return nil, fmt.Errorf("getTrackByID: %w", err)
 	}
 	track.MbzID = parseNullableUUID(mbzID)
+	track.Mapped = primaryID != track.ID
 	track.Image = catalog.BuildImageList(parseNullableUUID(image))
 
 	artists, err := s.artistsForTrack(ctx, track.ID)
@@ -595,7 +596,8 @@ func (s *Sqlite) CountNewTracks(ctx context.Context, timeframe db.Timeframe) (in
 
 func (s *Sqlite) SearchTracks(ctx context.Context, q string, original bool) ([]*models.Track, error) {
 	rows, err := s.db.QueryContext(ctx, `
-		SELECT DISTINCT t.id, t.title, t.musicbrainz_id, mt.release_id, r.image
+		SELECT DISTINCT t.id, t.title, t.musicbrainz_id, mt.release_id, r.image,
+		       EXISTS (SELECT 1 FROM track_mappings WHERE track_id = t.id)
 		FROM track_aliases ta
 		LEFT JOIN track_mappings m ON NOT ? AND m.track_id = ta.track_id
 		JOIN tracks_with_title t ON t.id = COALESCE(m.primary_track_id, ta.track_id)
@@ -621,7 +623,7 @@ func (s *Sqlite) SearchTracks(ctx context.Context, q string, original bool) ([]*
 	for rows.Next() {
 		var t models.Track
 		var mbzID, image sql.NullString
-		if err := rows.Scan(&t.ID, &t.Title, &mbzID, &t.AlbumID, &image); err != nil {
+		if err := rows.Scan(&t.ID, &t.Title, &mbzID, &t.AlbumID, &image, &t.Mapped); err != nil {
 			return nil, err
 		}
 		t.MbzID = parseNullableUUID(mbzID)

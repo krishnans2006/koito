@@ -7,6 +7,7 @@ interface Props {
   img: string;
   text: string;
   subtext?: string;
+  mapped?: boolean;
   active: boolean;
 }
 
@@ -22,7 +23,14 @@ export default function SearchResultSelectorItem(props: Props) {
       <Image src={props.img} size={75} alt={props.text} />
       <div className="flex justify-between items-center w-full">
         <div className="flex flex-col items-start text-start">
-          {props.text}
+          <span>
+            {props.text}
+            {props.mapped && (
+              <span className="ml-2 text-xs text-(--color-fg-secondary)">
+                Mapped
+              </span>
+            )}
+          </span>
           {props.subtext ? (
             <>
               <br />

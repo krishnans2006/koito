@@ -133,7 +133,12 @@ export default function MergeModal(props: Props) {
           onFocus={(e) => e.target.select()}
           onChange={(e) => setQuery(e.target.value)}
         />
-        <SearchResults selectorMode data={data} onSelect={toggleSelect} />
+        <SearchResults
+          selectorMode
+          showMappingStatus={isMapping}
+          data={data}
+          onSelect={toggleSelect}
+        />
         {mergeTarget.id !== 0 ? (
           <div className="flex flex-col items-center">
             <p className="mt-5 mb-5">
