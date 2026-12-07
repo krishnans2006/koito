@@ -88,13 +88,28 @@ func (s *Sqlite) SearchArtists(ctx context.Context, q string, original bool) ([]
 }
 
 func (s *Sqlite) SearchAlbums(ctx context.Context, q string, original bool) ([]*models.Album, error) {
+	var hasTracks string
+	if !original {
+		// A mapped track belongs to the album of its primary track in search.
+		// Include tracks brought into this album by album mappings as well.
+		hasTracks = ` AND EXISTS (
+			SELECT 1 FROM tracks t
+			WHERE t.release_id IN (
+				SELECT r.id
+				UNION ALL
+				SELECT release_id FROM album_mappings WHERE primary_release_id = r.id
+			)
+			AND NOT EXISTS (SELECT 1 FROM track_mappings WHERE track_id = t.id)` +
+			guestFilter(ctx, trackMapping.visible("t.id")) + `
+		)`
+	}
 	rows, err := s.db.QueryContext(ctx, `
 		SELECT DISTINCT r.id, r.title, r.musicbrainz_id, r.image, r.various_artists
 		FROM release_aliases ra
 		LEFT JOIN album_mappings m ON NOT ? AND m.release_id = ra.release_id
 		JOIN releases_with_title r ON r.id = COALESCE(m.primary_release_id, ra.release_id)
 		WHERE (ra.alias LIKE ? OR ra.alias LIKE ?)`+
-		guestFilter(ctx, "ra.release_id NOT IN (SELECT release_id FROM guest_hidden_albums)")+`
+		guestFilter(ctx, "ra.release_id NOT IN (SELECT release_id FROM guest_hidden_albums)")+hasTracks+`
 		LIMIT 50`,
 		original, q+"%", "%"+q+"%",
 	)

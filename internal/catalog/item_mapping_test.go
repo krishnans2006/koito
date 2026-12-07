@@ -161,6 +161,10 @@ func TestMappingPrimariesWithoutTracks(t *testing.T) {
 	require.NoError(t, store.SaveListen(ctx, db.SaveListenOpts{TrackID: track.ID, UserID: 1}))
 	require.NoError(t, store.MapItem(ctx, db.ItemAlbum, source.ID, primary.ID))
 	require.NoError(t, store.MapItem(ctx, db.ItemArtist, sourceArtist, primaryArtist))
+	found, err := store.SearchAlbums(ctx, "Primary Album", false)
+	require.NoError(t, err)
+	require.Len(t, found, 1)
+	require.Equal(t, primary.ID, found[0].ID)
 
 	// Removing another track also runs orphan cleanup.
 	deleted, err := store.SaveTrack(ctx, db.SaveTrackOpts{Title: "Unused", AlbumID: source.ID, ArtistIDs: []int32{sourceArtist}})

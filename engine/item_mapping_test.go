@@ -40,8 +40,16 @@ func TestAlbumAndArtistMappingRoutesAndVisibility(t *testing.T) {
 	}
 	oldArtist, oldAlbum, oldTrack := save("Source Artist", "Source Album", "Source Track")
 	newArtist, newAlbum, newTrack := save("Primary Artist", "Primary Album", "Primary Track")
-	_, _, alternate := save("Other Artist", "Other Album", "Alternate Version")
+	_, alternateAlbum, alternate := save("Other Artist", "Other Album", "Alternate Version")
+	const alternateSearch = "/search?q=Other%20Album"
+	require.Len(t, getVisibilityJSON[handlers.SearchResults](t, alternateSearch, true).Albums, 1)
 	require.NoError(t, store.MapItem(ctx, db.ItemTrack, alternate, oldTrack))
+	for _, signedIn := range []bool{false, true} {
+		require.Empty(t, getVisibilityJSON[handlers.SearchResults](t, alternateSearch, signedIn).Albums)
+	}
+	originalAlbum := getVisibilityJSON[handlers.SearchResults](t, alternateSearch+"&original=album", true)
+	require.Len(t, originalAlbum.Albums, 1)
+	require.Equal(t, alternateAlbum, originalAlbum.Albums[0].ID)
 	memkv.Store.Set("1", alternate)
 
 	statsPath := fmt.Sprintf("/stats?period=all_time&from=%d&to=%d", when.Unix()-71, when.Unix()+71)
@@ -152,6 +160,10 @@ func TestAlbumAndArtistMappingRoutesAndVisibility(t *testing.T) {
 	stats = getVisibilityJSON[handlers.StatsResponse](t, statsPath, true)
 	require.EqualValues(t, 2, stats.ArtistCount)
 	require.EqualValues(t, 3, stats.ListenCount)
+	require.NoError(t, store.UnmapItem(ctx, db.ItemTrack, alternate, oldTrack))
+	restoredAlbum := getVisibilityJSON[handlers.SearchResults](t, alternateSearch, false)
+	require.Len(t, restoredAlbum.Albums, 1)
+	require.Equal(t, alternateAlbum, restoredAlbum.Albums[0].ID)
 }
 
 func TestConcurrentArtistMappingsKeepGroupsFlat(t *testing.T) {
