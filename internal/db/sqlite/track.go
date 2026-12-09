@@ -38,24 +38,29 @@ func (s *Sqlite) GetTrack(ctx context.Context, opts db.GetTrackOpts) (*models.Tr
 		opts.ID = id
 	}
 
-	return s.getTrackByID(ctx, opts.ID, opts.ResolveMapping)
+	return s.getTrackByID(ctx, opts)
 }
 
-func (s *Sqlite) getTrackByID(ctx context.Context, id int32, resolveMapping bool) (*models.Track, error) {
+func (s *Sqlite) getTrackByID(ctx context.Context, opts db.GetTrackOpts) (*models.Track, error) {
 	var track models.Track
 	var mbzID, image sql.NullString
 	var primaryID int32
+	statusID := "t.id"
+	if opts.StatusFromSource {
+		statusID = ":track_id"
+	}
 	err := s.db.QueryRowContext(ctx, `
 		SELECT t.id, t.musicbrainz_id, t.duration, mt.release_id, t.title, r.image,
 		       COALESCE(m.primary_track_id, t.id),
-		       EXISTS (SELECT 1 FROM hidden_tracks h WHERE h.track_id = t.id)
+		       EXISTS (SELECT 1 FROM hidden_tracks h WHERE h.track_id = t.id),
+		       `+trackMapping.statusColumns(ctx, statusID, true)+`
 		FROM tracks_with_title t
 		JOIN mapped_tracks mt ON mt.id = t.id
 		JOIN releases r ON mt.release_id = r.id
 		LEFT JOIN track_mappings m ON m.track_id = t.id
-		WHERE t.id = `+trackMapping.boundID(ctx, resolveMapping)+`
-		LIMIT 1`, sql.Named("track_id", id)).
-		Scan(&track.ID, &mbzID, &track.Duration, &track.AlbumID, &track.Title, &image, &primaryID, &track.Hidden)
+		WHERE t.id = `+trackMapping.boundID(ctx, opts.ResolveMapping)+`
+		LIMIT 1`, sql.Named("track_id", opts.ID)).
+		Scan(&track.ID, &mbzID, &track.Duration, &track.AlbumID, &track.Title, &image, &primaryID, &track.Hidden, &track.Mapped, &track.HiddenFromGuests, &track.Orphaned)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, fmt.Errorf("getTrackByID: %w", db.ErrNotFound)
 	}
@@ -63,7 +68,6 @@ func (s *Sqlite) getTrackByID(ctx context.Context, id int32, resolveMapping bool
 		return nil, fmt.Errorf("getTrackByID: %w", err)
 	}
 	track.MbzID = parseNullableUUID(mbzID)
-	track.Mapped = primaryID != track.ID
 	track.Image = catalog.BuildImageList(parseNullableUUID(image))
 
 	artists, err := s.artistsForTrack(ctx, track.ID)
@@ -473,7 +477,8 @@ func (s *Sqlite) GetTopTracksPaginated(ctx context.Context, opts db.GetItemsOpts
 			ORDER BY listen_count DESC, track_id
 			LIMIT ? OFFSET ?
 		)
-		SELECT r.track_id, twt.title, twt.musicbrainz_id, mt.release_id, rls.image, r.listen_count, r.rank, r.total_count
+		SELECT r.track_id, twt.title, twt.musicbrainz_id, mt.release_id, rls.image, r.listen_count, r.rank, r.total_count,
+		       ` + trackMapping.hiddenStatus(ctx, "r.track_id") + `
 		FROM RankedTracks r
 		JOIN tracks_with_title twt ON twt.id = r.track_id
 		JOIN mapped_tracks mt ON mt.id = r.track_id
@@ -496,7 +501,7 @@ func (s *Sqlite) GetTopTracksPaginated(ctx context.Context, opts db.GetItemsOpts
 		var item db.RankedItem[*models.Track]
 
 		// Scan totalCount directly alongside the row data
-		if err := rows.Scan(&t.ID, &t.Title, &mbzID, &t.AlbumID, &image, &t.ListenCount, &item.Rank, &totalCount); err != nil {
+		if err := rows.Scan(&t.ID, &t.Title, &mbzID, &t.AlbumID, &image, &t.ListenCount, &item.Rank, &totalCount, &t.HiddenFromGuests); err != nil {
 			return nil, err
 		}
 
@@ -612,7 +617,7 @@ func (s *Sqlite) SearchTracks(ctx context.Context, q string, original bool) ([]*
 	}
 	rows, err := s.db.QueryContext(ctx, `
 		SELECT DISTINCT t.id, t.title, t.musicbrainz_id, mt.release_id, r.image,
-		       EXISTS (SELECT 1 FROM track_mappings WHERE track_id = t.id)
+		       `+trackMapping.statusColumns(ctx, "t.id", original)+`
 		FROM track_aliases ta
 		LEFT JOIN track_mappings m ON NOT ? AND m.track_id = ta.track_id
 		JOIN tracks_with_title t ON t.id = COALESCE(m.primary_track_id, ta.track_id)
@@ -638,7 +643,7 @@ func (s *Sqlite) SearchTracks(ctx context.Context, q string, original bool) ([]*
 	for rows.Next() {
 		var t models.Track
 		var mbzID, image sql.NullString
-		if err := rows.Scan(&t.ID, &t.Title, &mbzID, &t.AlbumID, &image, &t.Mapped); err != nil {
+		if err := rows.Scan(&t.ID, &t.Title, &mbzID, &t.AlbumID, &image, &t.Mapped, &t.HiddenFromGuests, &t.Orphaned); err != nil {
 			return nil, err
 		}
 		t.MbzID = parseNullableUUID(mbzID)

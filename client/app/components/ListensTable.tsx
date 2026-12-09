@@ -1,3 +1,4 @@
+import ItemStatusLabels from "./primitives/ItemStatusLabels";
 // ListensTable.tsx
 import ArtistLinks from "./ArtistLinks";
 import Image from "./primitives/Image";
@@ -54,6 +55,7 @@ export default function ListensTable({
                   to={`/track/${npData.track.id}`}
                 >
                   {npData.track.title}
+                  <ItemStatusLabels status={npData.track} />
                 </Link>
               </div>
             </td>
@@ -92,6 +94,7 @@ export default function ListensTable({
                   to={`/track/${item.track.id}`}
                 >
                   {item.track.title}
+                  <ItemStatusLabels status={item.track} />
                 </Link>
               </div>
             </td>

@@ -1,3 +1,4 @@
+import ItemStatusLabels from "./primitives/ItemStatusLabels";
 import { useDeferredValue, useEffect, useState } from "react";
 import { search, type SearchResponse } from "api/api";
 import { useCombobox } from "downshift";
@@ -61,6 +62,7 @@ export default function ComboBox({ onSelection, filterFunction }: Props) {
               {...getItemProps({ item, index })}
             >
               {item.title || item.name}
+              <ItemStatusLabels status={item} />
             </li>
           ))}
       </ul>

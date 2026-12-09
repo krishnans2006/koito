@@ -385,16 +385,22 @@ type ImageList = {
   xl: string;
 };
 type ItemType = "artist" | "album" | "track";
+export type ItemStatus = {
+  mapped?: boolean;
+  hidden_from_guests?: boolean;
+  orphaned?: boolean;
+};
 type ItemMapping = {
   item_id: number;
   item_title: string;
   primary_id: number;
   primary_title: string;
+  item_status: ItemStatus;
+  primary_status: ItemStatus;
 };
-type Track = {
+type Track = ItemStatus & {
   id: number;
   hidden?: boolean;
-  mapped?: boolean;
   title: string;
   artists: SimpleArtists[];
   listen_count: number;
@@ -405,16 +411,15 @@ type Track = {
   first_listen: number;
   all_time_rank: number;
 };
-type SimpleTrack = {
+type SimpleTrack = ItemStatus & {
   id: number;
   title: string;
   artists: SimpleArtists[];
   image: ImageList;
 };
-type Artist = {
+type Artist = ItemStatus & {
   id: number;
   hidden?: boolean;
-  mapped?: boolean;
   name: string;
   image: ImageList;
   aliases: string[];
@@ -425,10 +430,9 @@ type Artist = {
   is_primary: boolean;
   all_time_rank: number;
 };
-type Album = {
+type Album = ItemStatus & {
   id: number;
   hidden?: boolean;
-  mapped?: boolean;
   title: string;
   image: ImageList;
   listen_count: number;
@@ -474,7 +478,7 @@ type InterestBucket = {
   bucket_end: Date;
   listen_count: number;
 };
-type SimpleArtists = {
+export type SimpleArtists = ItemStatus & {
   name: string;
   id: number;
 };

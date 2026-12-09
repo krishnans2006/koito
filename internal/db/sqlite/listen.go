@@ -51,6 +51,7 @@ type listenRow struct {
 	trackID         int32
 	originalTrackID int32
 	title           string
+	hidden          bool
 }
 
 func (s *Sqlite) GetListensPaginated(ctx context.Context, opts db.GetItemsOpts) (*db.PaginatedResponse[*models.Listen], error) {
@@ -82,7 +83,7 @@ func (s *Sqlite) GetListensPaginated(ctx context.Context, opts db.GetItemsOpts) 
 		return nil, fmt.Errorf("GetListensPaginated: count: %w", err)
 	}
 	rows, err := s.db.QueryContext(ctx, `
-		SELECT l.listened_at, l.track_id, l.original_track_id, t.title
+		SELECT l.listened_at, l.track_id, l.original_track_id, t.title, `+trackMapping.hiddenStatus(ctx, "l.original_track_id")+`
 		FROM `+mappedListens(ctx)+` l
 		JOIN tracks_with_title t ON l.track_id = t.id`+join+where+`
 		ORDER BY l.listened_at DESC, l.original_track_id LIMIT ? OFFSET ?`,
@@ -95,7 +96,7 @@ func (s *Sqlite) GetListensPaginated(ctx context.Context, opts db.GetItemsOpts) 
 	var raw []listenRow
 	for rows.Next() {
 		var r listenRow
-		if err := rows.Scan(&r.listenedAt, &r.trackID, &r.originalTrackID, &r.title); err != nil {
+		if err := rows.Scan(&r.listenedAt, &r.trackID, &r.originalTrackID, &r.title, &r.hidden); err != nil {
 			rows.Close()
 			return nil, err
 		}
@@ -114,8 +115,9 @@ func (s *Sqlite) GetListensPaginated(ctx context.Context, opts db.GetItemsOpts) 
 		l := &models.Listen{
 			Time: time.Unix(r.listenedAt, 0).UTC(),
 			Track: models.SimpleTrack{
-				ID:    r.trackID,
-				Title: r.title,
+				ID:         r.trackID,
+				Title:      r.title,
+				ItemStatus: models.ItemStatus{Mapped: r.trackID != r.originalTrackID, HiddenFromGuests: r.hidden},
 			},
 		}
 		if r.originalTrackID != r.trackID {

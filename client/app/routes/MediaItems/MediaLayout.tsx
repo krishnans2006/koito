@@ -1,3 +1,4 @@
+import ItemStatusLabels from "~/components/primitives/ItemStatusLabels";
 import React, { useEffect, useState } from "react";
 import { average } from "color.js";
 import {
@@ -6,6 +7,7 @@ import {
   type ImageList,
   type SearchResponse,
   type ItemMapping,
+  type ItemStatus,
   type ItemType,
 } from "api/api";
 import ImageDropHandler from "~/components/ImageDropHandler";
@@ -46,6 +48,7 @@ interface Props {
   img: ImageList;
   id: number;
   hidden?: boolean;
+  status: ItemStatus;
   rank: number;
   musicbrainzId: string;
   listenCount: number;
@@ -157,6 +160,7 @@ export default function MediaLayout(props: Props) {
                 className={`mt-2 sm:mt-4 mb-1 sm:mb-3 font-semibold ${headersizeclass}`}
               >
                 {props.title}
+                <ItemStatusLabels status={props.status} />
                 <span className="text-xl font-medium text-(--color-fg-secondary) pl-2">
                   {props.rank !== 0 && "#" + props.rank}
                 </span>
@@ -171,13 +175,13 @@ export default function MediaLayout(props: Props) {
                       {index > 0 && ", "}
                       <Link className="hover:underline" to={`/${itemType}/${mapping.primary_id}`}>
                         {mapping.primary_title}
+                        <ItemStatusLabels status={mapping.primary_status} />
                       </Link>
                     </span>
                   ))}
                 </p>
               )}
               {props.subContent}
-              {user && props.hidden && <p>Hidden from guests</p>}
               {visibilityError && (
                 <p className="error" role="alert">{visibilityError}</p>
               )}

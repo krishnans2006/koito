@@ -109,6 +109,9 @@ func TestHiddenItems(t *testing.T) {
 	require.True(t, getVisibilityJSON[models.Track](t, trackPath, true).Hidden)
 	require.True(t, getVisibilityJSON[models.Album](t, albumPath, true).Hidden)
 	require.True(t, getVisibilityJSON[models.Artist](t, artistPath, true).Hidden)
+	inherited := getVisibilityJSON[models.Track](t, fmt.Sprintf("/track/%d", albumTrack.ID), true)
+	require.False(t, inherited.Hidden)
+	require.True(t, inherited.HiddenFromGuests)
 	for _, endpoint := range []string{artistPath, albumPath, trackPath, fmt.Sprintf("/album/%d", artistAlbum.ID), fmt.Sprintf("/track/%d", albumTrack.ID)} {
 		visibilityRequest(t, http.MethodGet, "/apis/web/v1"+endpoint, "", false, http.StatusNotFound)
 		require.Empty(t, getVisibilityJSON[[]models.Alias](t, endpoint+"/aliases", false))
@@ -127,7 +130,12 @@ func TestHiddenItems(t *testing.T) {
 	require.Empty(t, search.Tracks)
 	require.Empty(t, search.Artists)
 	require.Empty(t, search.Albums)
-	require.NotEmpty(t, getVisibilityJSON[handlers.SearchResults](t, "/search?q=Private", true).Tracks)
+	privateSearch := getVisibilityJSON[handlers.SearchResults](t, "/search?q=Private", true)
+	require.NotEmpty(t, privateSearch.Tracks)
+	for _, track := range privateSearch.Tracks {
+		require.True(t, track.HiddenFromGuests)
+		require.False(t, track.Orphaned)
+	}
 	search = getVisibilityJSON[handlers.SearchResults](t, fmt.Sprintf("/search?q=id:%d", privateTrack.ID), false)
 	require.Empty(t, search.Tracks)
 
@@ -140,6 +148,11 @@ func TestHiddenItems(t *testing.T) {
 	ranked := getVisibilityJSON[db.PaginatedResponse[db.RankedItem[models.Track]]](t, "/top/tracks?period=all_time", false)
 	require.Len(t, ranked.Items, 1)
 	require.Equal(t, publicTrack.ID, ranked.Items[0].Item.ID)
+	fullRanking := getVisibilityJSON[db.PaginatedResponse[db.RankedItem[models.Track]]](t, "/top/tracks?period=all_time", true)
+	require.Len(t, fullRanking.Items, 5)
+	for _, item := range fullRanking.Items {
+		require.Equal(t, item.Item.ID != publicTrack.ID, item.Item.HiddenFromGuests)
+	}
 	rankedAlbums := getVisibilityJSON[db.PaginatedResponse[db.RankedItem[models.Album]]](t, "/top/albums?period=all_time", false)
 	require.Len(t, rankedAlbums.Items, 1)
 	require.Equal(t, publicAlbum.ID, rankedAlbums.Items[0].Item.ID)
@@ -229,7 +242,16 @@ func TestHiddenTrackMappings(t *testing.T) {
 		require.NotEqual(t, source.ID, listen.OriginalTrackID)
 	}
 	require.False(t, getVisibilityJSON[handlers.NowPlayingResponse](t, "/now-playing", false).CurrentlyPlaying)
-	require.True(t, getVisibilityJSON[handlers.NowPlayingResponse](t, "/now-playing", true).CurrentlyPlaying)
+	nowPlaying := getVisibilityJSON[handlers.NowPlayingResponse](t, "/now-playing", true)
+	require.True(t, nowPlaying.CurrentlyPlaying)
+	require.True(t, nowPlaying.Track.HiddenFromGuests)
+	require.True(t, nowPlaying.Track.Mapped)
+	fullHistory := getVisibilityJSON[db.PaginatedResponse[models.Listen]](t, "/listens?period=all_time", true)
+	require.Len(t, fullHistory.Items, 3)
+	for _, listen := range fullHistory.Items {
+		require.Equal(t, listen.OriginalTrackID != 0, listen.Track.Mapped)
+		require.Equal(t, listen.OriginalTrackID == source.ID, listen.Track.HiddenFromGuests)
+	}
 	require.Empty(t, getVisibilityJSON[handlers.SearchResults](t, "/search?q="+url.QueryEscape(source.Title), false).Tracks)
 	require.Empty(t, getVisibilityJSON[handlers.SearchResults](t, "/search?q=id:1", false).Tracks)
 	require.Empty(t, getVisibilityJSON[handlers.SearchResults](t, "/search?q=id:1&original=track", false).Tracks)

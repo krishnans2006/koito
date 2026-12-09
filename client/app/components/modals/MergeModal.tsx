@@ -1,3 +1,4 @@
+import ItemStatusLabels from "../primitives/ItemStatusLabels";
 import { useDeferredValue, useEffect, useState } from "react";
 import { Modal } from "./Modal";
 import {
@@ -141,7 +142,6 @@ export default function MergeModal(props: Props) {
         />
         <SearchResults
           selectorMode
-          showMappingStatus={isMapping}
           data={data}
           onSelect={toggleSelect}
         />
@@ -205,6 +205,7 @@ export default function MergeModal(props: Props) {
                 onClick={props.onClose}
               >
                 {primary.primary_title}
+                <ItemStatusLabels status={primary.primary_status} />
               </Link>
             </SubHeader>
           )}
@@ -221,12 +222,14 @@ export default function MergeModal(props: Props) {
                     onClick={props.onClose}
                   >
                     {mapping.item_title}
+                    <ItemStatusLabels status={mapping.item_status} />
                   </Link>
                   {type === "artist" && (
                     <>
                       {" → "}
                       <Link className="underline" to={`/artist/${mapping.primary_id}`} onClick={props.onClose}>
                         {mapping.primary_title}
+                        <ItemStatusLabels status={mapping.primary_status} />
                       </Link>
                     </>
                   )}

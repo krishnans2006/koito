@@ -41,19 +41,19 @@ func (s *Sqlite) GetArtist(ctx context.Context, opts db.GetArtistOpts) (*models.
 
 	var mbzID, image, imageSrc sql.NullString
 	var name, aliasesConcat sql.NullString
-	var hidden, mapped bool
+	artist := &models.Artist{}
 	err := s.db.QueryRowContext(ctx, `
 		SELECT a.id, a.musicbrainz_id, a.image, a.image_source, awn.name,
 		       group_concat(aa.alias, '||') AS aliases,
 		       EXISTS (SELECT 1 FROM hidden_artists h WHERE h.artist_id = a.id),
-		       EXISTS (SELECT 1 FROM artist_mappings WHERE artist_id = a.id)
+		       `+artistMapping.statusColumns(ctx, "a.id", true)+`
 		FROM artists_with_name awn
 		JOIN artists a ON a.id = awn.id
 		LEFT JOIN artist_aliases aa ON aa.artist_id = a.id
 		WHERE a.id = `+artistMapping.boundID(ctx, opts.ResolveMapping)+`
 		GROUP BY a.id`,
 		sql.Named("artist_id", opts.ID),
-	).Scan(&opts.ID, &mbzID, &image, &imageSrc, &name, &aliasesConcat, &hidden, &mapped)
+	).Scan(&opts.ID, &mbzID, &image, &imageSrc, &name, &aliasesConcat, &artist.Hidden, &artist.Mapped, &artist.HiddenFromGuests, &artist.Orphaned)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, fmt.Errorf("GetArtist: %w", db.ErrNotFound)
 	}
@@ -67,15 +67,11 @@ func (s *Sqlite) GetArtist(ctx context.Context, opts db.GetArtistOpts) (*models.
 		utils.Unique(&aliases)
 	}
 
-	artist := &models.Artist{
-		ID:      opts.ID,
-		MbzID:   parseNullableUUID(mbzID),
-		Name:    name.String,
-		Aliases: aliases,
-		Image:   catalog.BuildImageList(parseNullableUUID(image)),
-		Hidden:  hidden,
-		Mapped:  mapped,
-	}
+	artist.ID = opts.ID
+	artist.MbzID = parseNullableUUID(mbzID)
+	artist.Name = name.String
+	artist.Aliases = aliases
+	artist.Image = catalog.BuildImageList(parseNullableUUID(image))
 	primaryID := artistMapping.boundID(ctx, true)
 	arg := sql.Named("artist_id", artist.ID)
 	err = s.db.QueryRowContext(ctx, `
@@ -350,7 +346,8 @@ func (s *Sqlite) getArtistCredits(ctx context.Context, id int32, item mappingTab
 		table = mapped
 	}
 	rows, err := s.db.QueryContext(ctx, `
-		SELECT a.id, a.name, a.musicbrainz_id, a.image, credits.is_primary
+		SELECT a.id, a.name, a.musicbrainz_id, a.image, credits.is_primary,
+		       `+artistMapping.statusColumns(ctx, "a.id", true)+`
 		FROM `+table+` credits
 		JOIN artists_with_name a ON a.id = credits.artist_id
 		WHERE credits.`+item.key+` = `+item.boundID(ctx, false)+`
@@ -365,7 +362,7 @@ func (s *Sqlite) getArtistCredits(ctx context.Context, id int32, item mappingTab
 		var a models.Artist
 		var mbzID, image sql.NullString
 		var isPrimary int
-		if err := rows.Scan(&a.ID, &a.Name, &mbzID, &image, &isPrimary); err != nil {
+		if err := rows.Scan(&a.ID, &a.Name, &mbzID, &image, &isPrimary, &a.Mapped, &a.HiddenFromGuests, &a.Orphaned); err != nil {
 			return nil, err
 		}
 		a.MbzID = parseNullableUUID(mbzID)
@@ -401,7 +398,8 @@ func (s *Sqlite) GetTopArtistsPaginated(ctx context.Context, opts db.GetItemsOpt
 			ORDER BY listen_count DESC, artist_id
 			LIMIT ? OFFSET ?
 		)
-		SELECT r.artist_id, awn.name, a.musicbrainz_id, a.image, r.listen_count, r.rank, r.total_count
+		SELECT r.artist_id, awn.name, a.musicbrainz_id, a.image, r.listen_count, r.rank, r.total_count,
+		       ` + artistMapping.hiddenStatus(ctx, "r.artist_id") + `
 		FROM RankedArtists r
 		JOIN artists a ON a.id = r.artist_id
 		JOIN artists_with_name awn ON awn.id = r.artist_id
@@ -423,7 +421,7 @@ func (s *Sqlite) GetTopArtistsPaginated(ctx context.Context, opts db.GetItemsOpt
 		var item db.RankedItem[*models.Artist]
 
 		// Scan totalCount alongside the row data
-		if err := rows.Scan(&a.ID, &a.Name, &mbzID, &image, &a.ListenCount, &item.Rank, &totalCount); err != nil {
+		if err := rows.Scan(&a.ID, &a.Name, &mbzID, &image, &a.ListenCount, &item.Rank, &totalCount, &a.HiddenFromGuests); err != nil {
 			return nil, err
 		}
 

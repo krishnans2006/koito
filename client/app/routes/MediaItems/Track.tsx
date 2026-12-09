@@ -1,3 +1,4 @@
+import ItemStatusLabels from "~/components/primitives/ItemStatusLabels";
 import { Link, useLoaderData, type LoaderFunctionArgs } from "react-router";
 import {
   getMappings,
@@ -41,6 +42,7 @@ export default function Track() {
       img={track.image}
       id={track.id}
       hidden={track.hidden}
+      status={track}
       rank={track.all_time_rank}
       musicbrainzId={track.musicbrainz_id}
       timeListened={track.time_listened}
@@ -72,6 +74,7 @@ export default function Track() {
                     : ""}
                   <Link className="hover:underline" to={`/artist/${artist.id}`}>
                     {artist.name}
+                    <ItemStatusLabels status={artist} />
                   </Link>
                 </span>
               ))}
@@ -81,6 +84,7 @@ export default function Track() {
             Appears on{" "}
             <Link className="hover:underline" to={`/album/${track.album_id}`}>
               {album.title}
+              <ItemStatusLabels status={album} />
             </Link>
           </p>
         </>

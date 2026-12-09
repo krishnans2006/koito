@@ -1,5 +1,7 @@
 import { Link } from "react-router";
 import Image from "./primitives/Image";
+import ItemStatusLabels from "./primitives/ItemStatusLabels";
+import type { ItemStatus } from "api/api";
 
 interface Props {
   to: string;
@@ -7,7 +9,8 @@ interface Props {
   img: string;
   imgSize?: number;
   text: string;
-  subtext?: string;
+  subtext?: React.ReactNode;
+  status: ItemStatus;
 }
 
 function SearchResultItem(props: Props) {
@@ -24,6 +27,7 @@ function SearchResultItem(props: Props) {
       />
       <div>
         {props.text}
+        <ItemStatusLabels status={props.status} />
         {props.subtext ? (
           <>
             <br />
@@ -78,6 +82,7 @@ function SearchResultArtistItem(props: Props) {
           <h5 className="text-xl font-semibold line-clamp-3 wrap-anywhere text-shadow-lg">
             {props.text}
           </h5>
+          <ItemStatusLabels status={props.status} />
         </div>
       </div>
     </Link>

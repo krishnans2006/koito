@@ -1,3 +1,4 @@
+import ItemStatusLabels from "./primitives/ItemStatusLabels";
 import {
   apiFetch,
   type PaginatedResponse,
@@ -97,6 +98,7 @@ export default function TopAlbumsCard({ period }: Props) {
               <h5 className="text-3xl font-semibold line-clamp-3 wrap-anywhere text-shadow-lg">
                 {data.items[0]?.item.title}
               </h5>
+              <ItemStatusLabels status={data.items[0].item} />
             </Link>
             <div>
               <ArtistLinks
@@ -123,6 +125,7 @@ export default function TopAlbumsCard({ period }: Props) {
                 size="md"
                 link={`/album/${i.item.id}`}
                 title={i.item.title}
+                status={i.item}
                 alt={i.item.title}
                 subtitle={<ArtistLinks artists={[i.item.artists[0]]} />}
                 meta={`${i.item.listen_count} plays`}

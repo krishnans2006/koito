@@ -58,6 +58,7 @@ export default function ArtistAlbums({ artistId, name }: Props) {
               alt={item.item.title}
               alignTop
               title={item.item.title}
+              status={item.item}
               meta={`${item.item.listen_count} plays`}
             />
           </div>

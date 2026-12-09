@@ -28,10 +28,12 @@ type GetArtistOpts struct {
 type GetTrackOpts struct {
 	ID             int32
 	ResolveMapping bool
-	MusicBrainzID  uuid.UUID
-	Title          string
-	ReleaseID      int32
-	ArtistIDs      []int32
+	// StatusFromSource uses the original track's labels when showing a mapped play.
+	StatusFromSource bool
+	MusicBrainzID    uuid.UUID
+	Title            string
+	ReleaseID        int32
+	ArtistIDs        []int32
 }
 
 type SaveTrackOpts struct {

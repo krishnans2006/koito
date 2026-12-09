@@ -1,3 +1,4 @@
+import ItemStatusLabels from "~/components/primitives/ItemStatusLabels";
 import { Link, useLoaderData, type LoaderFunctionArgs } from "react-router";
 import TopTracks from "~/components/TopTracks";
 import { getMappings, mergeAlbums, type Album } from "api/api";
@@ -36,6 +37,7 @@ export default function Album() {
       img={album.image}
       id={album.id}
       hidden={album.hidden}
+      status={album}
       rank={album.all_time_rank}
       musicbrainzId={album.musicbrainz_id}
       timeListened={album.time_listened}
@@ -66,6 +68,7 @@ export default function Album() {
                     to={`/artist/${album.artists[0].id}`}
                   >
                     {album.artists[0].name}
+                    <ItemStatusLabels status={album.artists[0]} />
                   </Link>
                 </span>
               }

@@ -56,6 +56,36 @@ func (m mappingTable) hasSources(primaryID string) string {
 	return "EXISTS (SELECT 1 FROM " + m.table + " WHERE primary_" + m.key + " = " + primaryID + ")"
 }
 
+func (m mappingTable) hasTarget(id string) string {
+	return "EXISTS (SELECT 1 FROM " + m.table + " WHERE " + m.key + " = " + id + ")"
+}
+
+func (m mappingTable) hiddenStatus(ctx context.Context, id string) string {
+	if db.GuestVisibility(ctx) {
+		return "0"
+	}
+	return id + " IN (SELECT " + m.key + " FROM " + m.hidden + ")"
+}
+
+func (m mappingTable) statusColumns(ctx context.Context, id string, checkOrphaned bool) string {
+	mapped := m.hasTarget(id)
+	orphaned := "0"
+	// A guest's filtered history cannot establish that a catalog item is unused.
+	if checkOrphaned && !db.GuestVisibility(ctx) {
+		var used string
+		switch m {
+		case trackMapping:
+			used = trackHasActivity(id)
+		case albumMapping:
+			used = m.hasSources(id) + " OR " + albumHasSearchableTracks(ctx, id)
+		case artistMapping:
+			used = m.hasSources(id) + " OR " + artistHasSearchableCredits(ctx, id)
+		}
+		orphaned = "NOT (" + mapped + " OR " + used + ")"
+	}
+	return mapped + ", " + m.hiddenStatus(ctx, id) + ", " + orphaned
+}
+
 // boundID resolves the named ID parameter for a read, including the visibility
 // of the requested source when it differs from the primary.
 func (m mappingTable) boundID(ctx context.Context, resolve bool) string {
@@ -173,7 +203,8 @@ func (s *Sqlite) GetItemMappings(ctx context.Context, item db.ItemType, id int32
 			guestFilter(ctx, m.visible(":artist_id"))
 	}
 	rows, err := s.db.QueryContext(ctx, `
-		SELECT source.id, source.`+m.title+`, target.id, target.`+m.title+`
+		SELECT source.id, source.`+m.title+`, target.id, target.`+m.title+`,
+		       `+m.hiddenStatus(ctx, "source.id")+`, `+m.hiddenStatus(ctx, "target.id")+`
 		FROM `+m.table+` m
 		JOIN `+m.titles+` source ON source.id = m.`+m.key+`
 		JOIN `+m.titles+` target ON target.id = m.primary_`+m.key+`
@@ -188,9 +219,10 @@ func (s *Sqlite) GetItemMappings(ctx context.Context, item db.ItemType, id int32
 	mappings := make([]models.ItemMapping, 0)
 	for rows.Next() {
 		var m models.ItemMapping
-		if err := rows.Scan(&m.ItemID, &m.ItemTitle, &m.PrimaryID, &m.PrimaryTitle); err != nil {
+		if err := rows.Scan(&m.ItemID, &m.ItemTitle, &m.PrimaryID, &m.PrimaryTitle, &m.ItemStatus.HiddenFromGuests, &m.PrimaryStatus.HiddenFromGuests); err != nil {
 			return nil, err
 		}
+		m.ItemStatus.Mapped = true
 		mappings = append(mappings, m)
 	}
 	return mappings, rows.Err()

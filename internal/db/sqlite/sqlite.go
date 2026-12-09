@@ -117,7 +117,7 @@ func (s *Sqlite) artistsForRelease(ctx context.Context, releaseID int32) ([]mode
 
 func (s *Sqlite) simpleArtists(ctx context.Context, id int32, table, key string) ([]models.SimpleArtist, error) {
 	rows, err := s.db.QueryContext(ctx, `
-		SELECT a.id, a.name
+		SELECT a.id, a.name, `+artistMapping.statusColumns(ctx, "a.id", true)+`
 		FROM `+table+` credits
 		JOIN artists_with_name a ON a.id = credits.artist_id
 		WHERE credits.`+key+` = ?
@@ -131,7 +131,7 @@ func (s *Sqlite) simpleArtists(ctx context.Context, id int32, table, key string)
 	var artists []models.SimpleArtist
 	for rows.Next() {
 		var a models.SimpleArtist
-		if err := rows.Scan(&a.ID, &a.Name); err != nil {
+		if err := rows.Scan(&a.ID, &a.Name, &a.Mapped, &a.HiddenFromGuests, &a.Orphaned); err != nil {
 			return nil, err
 		}
 		artists = append(artists, a)

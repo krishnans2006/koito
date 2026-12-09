@@ -235,6 +235,7 @@ func TestUnmappedPrimaryMetadataDropsOutOfSearch(t *testing.T) {
 		require.NoError(t, err)
 		require.Equal(t, primaryID, mapped.ID)
 		require.EqualValues(t, 1, mapped.ListenCount)
+		require.False(t, mapped.Orphaned)
 
 		require.NoError(t, store.UnmapItem(ctx, db.ItemTrack, source.ID, primaryID))
 		tracks, err = store.SearchTracks(ctx, title, false)
@@ -246,6 +247,9 @@ func TestUnmappedPrimaryMetadataDropsOutOfSearch(t *testing.T) {
 		require.Empty(t, artists)
 		tracks, err = store.SearchTracks(ctx, title, true)
 		require.NoError(t, err)
+		for _, track := range tracks {
+			require.Equal(t, track.ID != source.ID, track.Orphaned)
+		}
 		if separateAlbum {
 			albums, err := store.SearchAlbums(ctx, opts.Album.Name, false)
 			require.NoError(t, err)
@@ -253,6 +257,7 @@ func TestUnmappedPrimaryMetadataDropsOutOfSearch(t *testing.T) {
 			albums, err = store.SearchAlbums(ctx, opts.Album.Name, true)
 			require.NoError(t, err)
 			require.Len(t, albums, 1)
+			require.True(t, albums[0].Orphaned)
 			require.Len(t, tracks, 3)
 		} else {
 			require.Len(t, tracks, 2)
@@ -260,5 +265,6 @@ func TestUnmappedPrimaryMetadataDropsOutOfSearch(t *testing.T) {
 		artists, err = store.SearchArtists(ctx, correctedArtist, true)
 		require.NoError(t, err)
 		require.Len(t, artists, 1)
+		require.True(t, artists[0].Orphaned)
 	}
 }

@@ -1,26 +1,28 @@
+import ItemStatusLabels from "./primitives/ItemStatusLabels";
 import React from "react";
 import { Link } from "react-router";
 
-type Artist = {
-  id: number;
-  name: string;
-};
+import type { SimpleArtists } from "api/api";
 
 type ArtistLinksProps = {
-  artists: Artist[];
+  artists: SimpleArtists[];
+  linked?: boolean;
 };
 
-const ArtistLinks: React.FC<ArtistLinksProps> = ({ artists }) => {
+const ArtistLinks: React.FC<ArtistLinksProps> = ({ artists, linked = true }) => {
   return (
     <>
       {artists.map((artist, index) => (
         <span key={artist.id} className="color-fg-secondary">
-          <Link
-            className="hover:text-(--color-fg-tertiary)"
-            to={`/artist/${artist.id}`}
-          >
-            {artist.name}
-          </Link>
+          {linked ? (
+            <Link
+              className="hover:text-(--color-fg-tertiary)"
+              to={`/artist/${artist.id}`}
+            >
+              {artist.name}
+            </Link>
+          ) : artist.name}
+          <ItemStatusLabels status={artist} />
           {index < artists.length - 1 ? ", " : ""}
         </span>
       ))}

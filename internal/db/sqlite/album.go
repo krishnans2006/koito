@@ -57,9 +57,9 @@ func (s *Sqlite) getAlbumByID(ctx context.Context, id int32, resolveMapping bool
 	err := s.db.QueryRowContext(ctx, `
 		SELECT id, musicbrainz_id, image, image_source, various_artists, title,
 		       EXISTS (SELECT 1 FROM hidden_albums h WHERE h.release_id = r.id),
-		       EXISTS (SELECT 1 FROM album_mappings WHERE release_id = r.id)
+		       `+albumMapping.statusColumns(ctx, "r.id", true)+`
 		FROM releases_with_title r WHERE id = `+albumMapping.boundID(ctx, resolveMapping), sql.Named("release_id", id)).
-		Scan(&ret.ID, &mbzID, &image, &imageSrc, &variousArtists, &ret.Title, &ret.Hidden, &ret.Mapped)
+		Scan(&ret.ID, &mbzID, &image, &imageSrc, &variousArtists, &ret.Title, &ret.Hidden, &ret.Mapped, &ret.HiddenFromGuests, &ret.Orphaned)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, fmt.Errorf("getAlbumByID: %w", db.ErrNotFound)
 	}
@@ -451,7 +451,8 @@ func (s *Sqlite) GetTopAlbumsPaginated(ctx context.Context, opts db.GetItemsOpts
 			ORDER BY listen_count DESC, release_id
 			LIMIT ? OFFSET ?
 		)
-		SELECT r.release_id, rwt.title, rwt.musicbrainz_id, rwt.image, rwt.various_artists, r.listen_count, r.rank, r.total_count
+		SELECT r.release_id, rwt.title, rwt.musicbrainz_id, rwt.image, rwt.various_artists, r.listen_count, r.rank, r.total_count,
+		       ` + albumMapping.hiddenStatus(ctx, "r.release_id") + `
 		FROM RankedAlbums r
 		JOIN releases_with_title rwt ON rwt.id = r.release_id
 		ORDER BY r.rank, r.release_id`
@@ -471,7 +472,7 @@ func (s *Sqlite) GetTopAlbumsPaginated(ctx context.Context, opts db.GetItemsOpts
 		var variousArtists int
 		var item db.RankedItem[*models.Album]
 
-		if err := rows.Scan(&a.ID, &a.Title, &mbzID, &image, &variousArtists, &a.ListenCount, &item.Rank, &totalCount); err != nil {
+		if err := rows.Scan(&a.ID, &a.Title, &mbzID, &image, &variousArtists, &a.ListenCount, &item.Rank, &totalCount, &a.HiddenFromGuests); err != nil {
 			return nil, err
 		}
 

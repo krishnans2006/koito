@@ -39,6 +39,7 @@ export default function Artist() {
       img={artist.image}
       id={artist.id}
       hidden={artist.hidden}
+      status={artist}
       rank={artist.all_time_rank}
       musicbrainzId={artist.musicbrainz_id}
       timeListened={artist.time_listened}
