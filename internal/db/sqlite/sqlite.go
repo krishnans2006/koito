@@ -227,41 +227,25 @@ func parseNullableUUID(s sql.NullString) *uuid.UUID {
 	return &u
 }
 
-// cleanOrphanedEntries removes unused records, preserving mapping endpoints
-// and the album credits they need even if they have no original plays.
+// cleanOrphanedEntries prunes metadata after explicit edits. Unplayed tracks
+// can be awaiting a scrobble, so ordinary search filters them instead.
 func cleanOrphanedEntries(ctx context.Context, tx *sql.Tx) error {
-	// delete tracks with no listens (e.g. the "from" track after a merge)
-	if _, err := tx.ExecContext(ctx,
-		`DELETE FROM tracks
-		WHERE id NOT IN (SELECT track_id FROM listens)
-		  AND id NOT IN (SELECT track_id FROM track_mappings)
-		  AND id NOT IN (SELECT primary_track_id FROM track_mappings)`); err != nil {
-		return err
-	}
-	// delete artist_releases where the artist has no tracks in that release;
-	// the trigger trg_delete_orphan_releases then removes fully-empty releases
 	if _, err := tx.ExecContext(ctx, `
-		DELETE FROM artist_releases
-		WHERE release_id NOT IN (SELECT release_id FROM album_mappings)
-		AND release_id NOT IN (SELECT primary_release_id FROM album_mappings)
-		AND NOT EXISTS (
-			SELECT 1 FROM artist_tracks at2
-			JOIN tracks t ON at2.track_id = t.id
-			WHERE at2.artist_id = artist_releases.artist_id
-			  AND t.release_id = artist_releases.release_id
-		)`); err != nil {
+		DELETE FROM releases
+		WHERE id NOT IN (SELECT release_id FROM album_mappings)
+		  AND id NOT IN (SELECT primary_release_id FROM album_mappings)
+		  AND id NOT IN (SELECT release_id FROM hidden_albums)
+		  AND NOT EXISTS (SELECT 1 FROM tracks WHERE release_id = releases.id)
+		  AND NOT EXISTS (SELECT 1 FROM artist_releases WHERE release_id = releases.id)`); err != nil {
 		return err
 	}
-	// delete artists with no remaining track associations
 	if _, err := tx.ExecContext(ctx,
 		`DELETE FROM artists
 		WHERE id NOT IN (SELECT artist_id FROM artist_tracks)
 		  AND id NOT IN (SELECT artist_id FROM artist_mappings)
 		  AND id NOT IN (SELECT primary_artist_id FROM artist_mappings)
-		  AND id NOT IN (
-			SELECT artist_id FROM artist_releases
-			WHERE release_id IN (SELECT release_id FROM album_mappings UNION SELECT primary_release_id FROM album_mappings)
-		  )`); err != nil {
+		  AND id NOT IN (SELECT artist_id FROM artist_releases)
+		  AND id NOT IN (SELECT artist_id FROM hidden_artists)`); err != nil {
 		return err
 	}
 	return nil

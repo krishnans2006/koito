@@ -140,7 +140,7 @@ func (s *Sqlite) SaveTrack(ctx context.Context, opts db.SaveTrackOpts) (*models.
 	}
 	defer tx.Rollback()
 
-	id, err := insertTrack(ctx, tx, opts)
+	id, err := insertTrack(ctx, tx, opts, true)
 	if err != nil {
 		return nil, err
 	}
@@ -162,7 +162,7 @@ func (s *Sqlite) SaveTrack(ctx context.Context, opts db.SaveTrackOpts) (*models.
 	return ret, nil
 }
 
-func insertTrack(ctx context.Context, tx *sql.Tx, opts db.SaveTrackOpts) (int32, error) {
+func insertTrack(ctx context.Context, tx *sql.Tx, opts db.SaveTrackOpts, addAlbumCredits bool) (int32, error) {
 	res, err := tx.ExecContext(ctx,
 		`INSERT INTO tracks (musicbrainz_id, release_id, duration) VALUES (?,?,?)`,
 		nullableUUID(&opts.RecordingMbzID), opts.AlbumID, opts.Duration,
@@ -185,6 +185,9 @@ func insertTrack(ctx context.Context, tx *sql.Tx, opts db.SaveTrackOpts) (int32,
 			`INSERT OR IGNORE INTO artist_tracks (artist_id, track_id, is_primary) VALUES (?,?,?)`,
 			artistID, id, isPrimary); err != nil {
 			return 0, fmt.Errorf("SaveTrack: associate artist to track: %w", err)
+		}
+		if !addAlbumCredits {
+			continue
 		}
 		if _, err := tx.ExecContext(ctx,
 			`INSERT OR IGNORE INTO artist_releases (artist_id, release_id, is_primary) VALUES (?,?,0)`,
@@ -566,6 +569,10 @@ func (s *Sqlite) MergeTracks(ctx context.Context, fromId, toId int32) error {
 		}
 	}
 
+	if _, err := tx.ExecContext(ctx, `DELETE FROM tracks WHERE id = ?
+		AND NOT EXISTS (SELECT 1 FROM listens WHERE track_id = tracks.id)`, fromId); err != nil {
+		return fmt.Errorf("MergeTracks: remove source: %w", err)
+	}
 	if err := cleanOrphanedEntries(ctx, tx); err != nil {
 		return fmt.Errorf("MergeTracks: clean: %w", err)
 	}
@@ -595,6 +602,10 @@ func (s *Sqlite) CountNewTracks(ctx context.Context, timeframe db.Timeframe) (in
 }
 
 func (s *Sqlite) SearchTracks(ctx context.Context, q string, original bool) ([]*models.Track, error) {
+	var hasActivity string
+	if !original {
+		hasActivity = " AND " + trackHasActivity("t.id")
+	}
 	rows, err := s.db.QueryContext(ctx, `
 		SELECT DISTINCT t.id, t.title, t.musicbrainz_id, mt.release_id, r.image,
 		       EXISTS (SELECT 1 FROM track_mappings WHERE track_id = t.id)
@@ -604,7 +615,7 @@ func (s *Sqlite) SearchTracks(ctx context.Context, q string, original bool) ([]*
 		JOIN mapped_tracks mt ON mt.id = t.id
 		JOIN releases r ON mt.release_id = r.id
 		WHERE (ta.alias LIKE ? OR ta.alias LIKE ?)`+
-		guestFilter(ctx, "ta.track_id NOT IN (SELECT track_id FROM guest_hidden_tracks)")+`
+		guestFilter(ctx, "ta.track_id NOT IN (SELECT track_id FROM guest_hidden_tracks)")+hasActivity+`
 		LIMIT 50`,
 		original, q+"%", "%"+q+"%",
 	)

@@ -28,12 +28,7 @@ func (s *Sqlite) GetAlbum(ctx context.Context, opts db.GetAlbumOpts) (*models.Al
 		}
 		opts.ID = id
 	} else if opts.ArtistID != 0 && opts.Title != "" {
-		var id int32
-		err := s.db.QueryRowContext(ctx, `
-			SELECT r.id FROM releases_with_title r
-			JOIN artist_releases ar ON r.id = ar.release_id
-			WHERE r.title = ? AND ar.artist_id = ? LIMIT 1`,
-			opts.Title, opts.ArtistID).Scan(&id)
+		id, err := releaseByArtistAndTitles(ctx, s.db, opts.ArtistID, []string{opts.Title}, false)
 		if errors.Is(err, sql.ErrNoRows) {
 			return nil, fmt.Errorf("GetAlbum: by artist+title: %w", db.ErrNotFound)
 		}
@@ -42,7 +37,7 @@ func (s *Sqlite) GetAlbum(ctx context.Context, opts db.GetAlbumOpts) (*models.Al
 		}
 		opts.ID = id
 	} else if opts.ArtistID != 0 && len(opts.Titles) > 0 {
-		id, err := s.releaseByArtistAndTitles(ctx, opts.ArtistID, opts.Titles, false)
+		id, err := releaseByArtistAndTitles(ctx, s.db, opts.ArtistID, opts.Titles, false)
 		if errors.Is(err, sql.ErrNoRows) {
 			return nil, fmt.Errorf("GetAlbum: by artist+titles: %w", db.ErrNotFound)
 		}
@@ -103,7 +98,9 @@ func (s *Sqlite) getAlbumByID(ctx context.Context, id int32, resolveMapping bool
 	return &ret, nil
 }
 
-func (s *Sqlite) releaseByArtistAndTitles(ctx context.Context, artistID int32, titles []string, requireNoMbzID bool) (int32, error) {
+func releaseByArtistAndTitles(ctx context.Context, q interface {
+	QueryRowContext(context.Context, string, ...any) *sql.Row
+}, artistID int32, titles []string, requireNoMbzID bool) (int32, error) {
 	if len(titles) == 0 {
 		return 0, errors.New("releaseByArtistAndTitles: no titles provided")
 	}
@@ -117,7 +114,7 @@ func (s *Sqlite) releaseByArtistAndTitles(ctx context.Context, artistID int32, t
 	query := fmt.Sprintf(`
 		SELECT r.id FROM releases_with_title r
 		JOIN artist_releases ar ON r.id = ar.release_id
-		WHERE r.title IN (%s) AND ar.artist_id = ?%s LIMIT 1`, placeholders, noMbz)
+	WHERE r.title IN (%s) AND ar.artist_id = ?%s ORDER BY r.id LIMIT 1`, placeholders, noMbz)
 
 	args := make([]any, len(titles)+1)
 	for i, t := range titles {
@@ -126,7 +123,19 @@ func (s *Sqlite) releaseByArtistAndTitles(ctx context.Context, artistID int32, t
 	args[len(titles)] = artistID
 
 	var id int32
-	err := s.db.QueryRowContext(ctx, query, args...).Scan(&id)
+	err := q.QueryRowContext(ctx, query, args...).Scan(&id)
+	if errors.Is(err, sql.ErrNoRows) {
+		// A mapped primary can credit an artist on the track alone. Use that
+		// credit for matching while the mapping exists, without editing the album.
+		query = fmt.Sprintf(`
+			SELECT r.id FROM releases_with_title r
+			JOIN tracks t ON t.release_id = r.id
+			JOIN artist_tracks at ON at.track_id = t.id
+			WHERE r.title IN (%s) AND at.artist_id = ?%s
+			AND EXISTS (SELECT 1 FROM track_mappings WHERE primary_track_id = t.id)
+			ORDER BY r.id LIMIT 1`, placeholders, noMbz)
+		err = q.QueryRowContext(ctx, query, args...).Scan(&id)
+	}
 	return id, err
 }
 
@@ -134,7 +143,7 @@ func (s *Sqlite) GetAlbumWithNoMbzIDByTitles(ctx context.Context, artistId int32
 	if artistId == 0 || len(titles) == 0 {
 		return nil, errors.New("GetAlbumWithNoMbzIDByTitles: insufficient information")
 	}
-	id, err := s.releaseByArtistAndTitles(ctx, artistId, titles, true)
+	id, err := releaseByArtistAndTitles(ctx, s.db, artistId, titles, true)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, fmt.Errorf("GetAlbumWithNoMbzIDByTitles: %w", db.ErrNotFound)
 	}
@@ -573,6 +582,9 @@ func (s *Sqlite) MergeAlbums(ctx context.Context, fromId, toId int32, replaceIma
 		return fmt.Errorf("MergeAlbums: associate artist: %w", err)
 	}
 
+	if _, err := tx.ExecContext(ctx, `DELETE FROM releases WHERE id = ? AND id <> ?`, fromId, toId); err != nil {
+		return fmt.Errorf("MergeAlbums: remove source: %w", err)
+	}
 	if err := cleanOrphanedEntries(ctx, tx); err != nil {
 		return fmt.Errorf("MergeAlbums: clean: %w", err)
 	}

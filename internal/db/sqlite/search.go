@@ -46,6 +46,7 @@ func (s *Sqlite) SearchArtists(ctx context.Context, q string, original bool) ([]
 				SELECT 1 FROM artist_tracks at
 				WHERE at.artist_id IN ` + artistIDs + `
 				AND ` + searchableTrack(ctx, "at.track_id") + `
+				AND (` + trackHasActivity("at.track_id") + ` OR ` + artistMapping.hasSources("a.id") + `)
 			)
 			OR EXISTS (
 				SELECT 1 FROM artist_releases ar
@@ -173,10 +174,16 @@ func albumHasSearchableTracks(ctx context.Context, releaseID string) string {
 		SELECT 1 FROM tracks t
 		WHERE t.release_id IN ` + albumMapping.groupIDs(releaseID) + `
 		AND ` + searchableTrack(ctx, "t.id") + `
+		AND (` + trackHasActivity("t.id") + ` OR ` + albumMapping.hasSources(releaseID) + `)
 	)`
 }
 
 func searchableTrack(ctx context.Context, trackID string) string {
 	return "NOT EXISTS (SELECT 1 FROM track_mappings WHERE track_id = " + trackID + ")" +
 		guestFilter(ctx, trackMapping.visible(trackID))
+}
+
+func trackHasActivity(trackID string) string {
+	return "(EXISTS (SELECT 1 FROM listens WHERE track_id = " + trackID + ") OR " +
+		trackMapping.hasSources(trackID) + ")"
 }

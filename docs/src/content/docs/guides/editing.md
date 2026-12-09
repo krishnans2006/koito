@@ -34,11 +34,13 @@ Note that you can only edit images on an artist or album page, as the image show
 
 Open **Map Tracks**, **Map Albums**, or **Map Artists** on the page you want to use as primary. Search for the other item, select it, and confirm the mapping. You can reverse the direction before saving.
 
-If the primary track does not exist yet, open **Map Tracks** on the original track and choose **Create primary track**. Enter a title and optionally specify an album, artist credits, and MusicBrainz IDs. Leave album and artist fields blank to keep the original credits. Existing MusicBrainz IDs reuse the corresponding artist or album. The new track starts with no scrobbles of its own and can be selected as the primary for additional mappings.
+If the primary track does not exist yet, open **Map Tracks** on the original track and choose **Create primary track**. Enter a title and optionally specify an album, artist credits, and MusicBrainz IDs. Leave album and artist fields blank to keep the original credits. Existing MusicBrainz IDs reuse the corresponding artist or album. Artist credits entered for the track apply to the track and to any new album created by the form. The new track starts with no scrobbles of its own and can be selected as the primary for additional mappings.
 
 Koito groups existing and future scrobbles under the primary item in history, activity, and rankings. An album mapping moves the displayed tracks to the primary album. An artist mapping updates the displayed credits on their tracks and albums. When all three mappings apply, Koito uses the primary track first, then resolves its album and artist credits. Each play keeps the duration and stored track of the version you listened to.
 
 The original item's page is still available by its ID. Open the mapping menu and click **Unmap** next to a mapping to restore the original display. Remove an item's mappings before merging it into another item. A primary item can receive permanent merges and keep its mappings. Mappings are stored in the SQLite database. Koito's JSON scrobble export contains the original plays, so re-create the mappings after importing that export into another instance.
+
+If you remove the last mapping from a primary track with no plays of its own, it drops out of ordinary search. Album and artist search use active tracks and their credits. You can still open the stored items by ID or find them in the mapping editor.
 
 #### Merging Items
 

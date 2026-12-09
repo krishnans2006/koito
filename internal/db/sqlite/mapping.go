@@ -52,6 +52,10 @@ func (m mappingTable) groupIDs(primaryID string) string {
 		" FROM " + m.table + " WHERE primary_" + m.key + " = " + primaryID + ")"
 }
 
+func (m mappingTable) hasSources(primaryID string) string {
+	return "EXISTS (SELECT 1 FROM " + m.table + " WHERE primary_" + m.key + " = " + primaryID + ")"
+}
+
 // boundID resolves the named ID parameter for a read, including the visibility
 // of the requested source when it differs from the primary.
 func (m mappingTable) boundID(ctx context.Context, resolve bool) string {

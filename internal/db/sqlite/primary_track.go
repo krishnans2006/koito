@@ -65,9 +65,11 @@ func (s *Sqlite) CreatePrimaryTrack(ctx context.Context, sourceID int32, opts db
 		}
 	}
 
+	// A replacement track supplies its own credits. Existing album credits
+	// belong to the release, and a new release already has its own credits.
 	id, err := insertTrack(ctx, tx, db.SaveTrackOpts{
 		Title: title, AlbumID: albumID, ArtistIDs: artistIDs, RecordingMbzID: opts.RecordingMbzID,
-	})
+	}, false)
 	if err != nil {
 		return 0, err
 	}
@@ -132,12 +134,7 @@ func primaryTrackAlbum(ctx context.Context, tx *sql.Tx, artistIDs []int32, album
 		err = tx.QueryRowContext(ctx, `SELECT id FROM releases WHERE musicbrainz_id = ?`,
 			album.MBID.String()).Scan(&id)
 	} else {
-		err = tx.QueryRowContext(ctx, `
-			SELECT r.id FROM releases_with_title r
-			JOIN artist_releases ar ON ar.release_id = r.id
-			WHERE r.title = ? AND ar.artist_id = ?
-			ORDER BY r.id LIMIT 1
-		`, title, artistIDs[0]).Scan(&id)
+		id, err = releaseByArtistAndTitles(ctx, tx, artistIDs[0], []string{title}, false)
 	}
 	if !errors.Is(err, sql.ErrNoRows) {
 		return id, err
