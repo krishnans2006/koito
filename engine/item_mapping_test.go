@@ -2,6 +2,7 @@ package engine_test
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
@@ -9,7 +10,9 @@ import (
 	"time"
 
 	"github.com/gabehf/koito/engine/handlers"
+	"github.com/gabehf/koito/internal/catalog"
 	"github.com/gabehf/koito/internal/db"
+	"github.com/gabehf/koito/internal/mbz"
 	"github.com/gabehf/koito/internal/memkv"
 	"github.com/gabehf/koito/internal/models"
 	"github.com/stretchr/testify/require"
@@ -216,4 +219,93 @@ func TestConcurrentArtistMappingsKeepGroupsFlat(t *testing.T) {
 		(first == nil && errors.Is(second, db.ErrItemMappingConflict)) ||
 			(second == nil && errors.Is(first, db.ErrItemMappingConflict)),
 		"expected one successful mapping and one conflict, got %v and %v", first, second)
+}
+
+func TestCreateAlbumAndArtistPrimaries(t *testing.T) {
+	truncateTestData(t)
+	t.Cleanup(func() { truncateTestData(t) })
+	login(t)
+	ctx := context.Background()
+	combined, err := store.SaveArtist(ctx, db.SaveArtistOpts{Name: "Combined Credit"})
+	require.NoError(t, err)
+	justice, err := store.SaveArtist(ctx, db.SaveArtistOpts{Name: "Justice"})
+	require.NoError(t, err)
+	album, err := store.SaveAlbum(ctx, db.SaveAlbumOpts{Title: "Old Release", ArtistIDs: []int32{combined.ID}})
+	require.NoError(t, err)
+	track, err := store.SaveTrack(ctx, db.SaveTrackOpts{
+		Title: "Original Song", AlbumID: album.ID, ArtistIDs: []int32{combined.ID, justice.ID},
+	})
+	require.NoError(t, err)
+	when := time.Now().Add(-time.Hour)
+	require.NoError(t, store.SaveListen(ctx, db.SaveListenOpts{TrackID: track.ID, UserID: 1, Time: when}))
+
+	create := func(kind db.ItemType, sourceID int32, body string) []int32 {
+		t.Helper()
+		path := fmt.Sprintf("/apis/web/v1/%s/%d/mappings/primary", kind, sourceID)
+		visibilityRequest(t, http.MethodPost, path, body, false, http.StatusUnauthorized)
+		var result struct{ IDs []int32 }
+		require.NoError(t, json.Unmarshal([]byte(visibilityRequest(t, http.MethodPost, path, body, true, http.StatusCreated)), &result))
+		return result.IDs
+	}
+	albumIDs := create(db.ItemAlbum, album.ID, `{"name":"Corrected Release","mbid":"20000000-0000-4000-8000-000000000001"}`)
+	require.Len(t, albumIDs, 1)
+	require.Equal(t, albumIDs, create(db.ItemAlbum, album.ID, `{"mbid":"20000000-0000-4000-8000-000000000001"}`))
+	targets := create(db.ItemArtist, combined.ID, `{"artists":[{"name":"Justice"},{"name":"SZA","mbid":"20000000-0000-4000-8000-000000000002"},{"name":"Justice"}]}`)
+	require.Len(t, targets, 2)
+	require.Equal(t, justice.ID, targets[0])
+	require.Equal(t, targets[1:], create(db.ItemArtist, combined.ID, `{"artists":[{"mbid":"20000000-0000-4000-8000-000000000002"}]}`))
+
+	mappings := getVisibilityJSON[[]models.ItemMapping](t, fmt.Sprintf("/artist/%d/mappings", combined.ID), true)
+	require.Len(t, mappings, 2)
+	byID := getVisibilityJSON[handlers.SearchResults](t, fmt.Sprintf("/search?q=id:%d", combined.ID), false)
+	require.Len(t, byID.Artists, 2)
+	byName := getVisibilityJSON[handlers.SearchResults](t, "/search?q=Combined%20Credit", false)
+	require.Len(t, byName.Artists, 2)
+	for _, id := range targets {
+		artist, err := store.GetArtist(ctx, db.GetArtistOpts{ID: id})
+		require.NoError(t, err)
+		require.EqualValues(t, 1, artist.ListenCount)
+	}
+	resolved, err := store.GetTrack(ctx, db.GetTrackOpts{ID: track.ID})
+	require.NoError(t, err)
+	require.Equal(t, albumIDs[0], resolved.AlbumID)
+	require.ElementsMatch(t, []models.SimpleArtist{{ID: justice.ID, Name: "Justice"}, {ID: targets[1], Name: "SZA"}}, resolved.Artists)
+	primaryAlbum, err := store.GetAlbum(db.WithGuestVisibility(ctx), db.GetAlbumOpts{ID: albumIDs[0]})
+	require.NoError(t, err)
+	require.Equal(t, "Corrected Release", primaryAlbum.Title)
+	require.ElementsMatch(t, resolved.Artists, primaryAlbum.Artists)
+
+	require.NoError(t, catalog.SubmitListen(ctx, store, catalog.SubmitListenOpts{
+		MbzCaller: &mbz.MbzErrorCaller{}, Artist: combined.Name, ArtistNames: []string{combined.Name},
+		ReleaseTitle: album.Title, TrackTitle: "Another Song", UserID: 1, Time: when.Add(time.Second),
+	}))
+	primaryAlbum, err = store.GetAlbum(ctx, db.GetAlbumOpts{ID: albumIDs[0]})
+	require.NoError(t, err)
+	require.EqualValues(t, 2, primaryAlbum.ListenCount)
+	for _, id := range targets {
+		artist, err := store.GetArtist(ctx, db.GetArtistOpts{ID: id})
+		require.NoError(t, err)
+		require.EqualValues(t, 2, artist.ListenCount)
+	}
+
+	// A conflicting target rolls back the whole request, including new artists.
+	path := fmt.Sprintf("/apis/web/v1/artist/%d/mappings/primary", combined.ID)
+	visibilityRequest(t, http.MethodPost, path, `{"artists":[{"name":"Rolled Back"},{"name":"Combined Credit"}]}`, true, http.StatusBadRequest)
+	_, err = store.GetArtist(ctx, db.GetArtistOpts{Name: "Rolled Back"})
+	require.ErrorIs(t, err, db.ErrNotFound)
+
+	setHidden(t, "artist", targets[1], true)
+	_, err = store.GetTrack(db.WithGuestVisibility(ctx), db.GetTrackOpts{ID: track.ID})
+	require.ErrorIs(t, err, db.ErrNotFound)
+	setHidden(t, "artist", targets[1], false)
+	visibilityRequest(t, http.MethodDelete, fmt.Sprintf("/apis/web/v1/artist/%d/mappings/%d", targets[1], combined.ID), "", true, http.StatusNoContent)
+	resolved, err = store.GetTrack(ctx, db.GetTrackOpts{ID: track.ID})
+	require.NoError(t, err)
+	require.Equal(t, []models.SimpleArtist{{ID: justice.ID, Name: "Justice"}}, resolved.Artists)
+	visibilityRequest(t, http.MethodDelete, fmt.Sprintf("/apis/web/v1/album/%d/mappings/%d", albumIDs[0], album.ID), "", true, http.StatusNoContent)
+	visibilityRequest(t, http.MethodDelete, fmt.Sprintf("/apis/web/v1/artist/%d/mappings/%d", justice.ID, combined.ID), "", true, http.StatusNoContent)
+	resolved, err = store.GetTrack(ctx, db.GetTrackOpts{ID: track.ID})
+	require.NoError(t, err)
+	require.Equal(t, album.ID, resolved.AlbumID)
+	require.ElementsMatch(t, []models.SimpleArtist{{ID: combined.ID, Name: combined.Name}, {ID: justice.ID, Name: "Justice"}}, resolved.Artists)
 }

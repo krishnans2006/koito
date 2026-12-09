@@ -42,11 +42,10 @@ type SaveTrackOpts struct {
 	Duration       int32
 }
 
-type CreatePrimaryTrackOpts struct {
-	Title          string
-	RecordingMbzID uuid.UUID
-	Album          NamedMappingItem
-	Artists        []NamedMappingItem
+type CreatePrimaryItemOpts struct {
+	NamedMappingItem
+	Album   NamedMappingItem   `json:"album"`
+	Artists []NamedMappingItem `json:"artists"`
 }
 
 type NamedMappingItem struct {

@@ -93,23 +93,33 @@ func (s *Sqlite) GetArtist(ctx context.Context, opts db.GetArtistOpts) (*models.
 			       RANK() OVER (ORDER BY COUNT(*) DESC) AS rank
 			FROM `+mappedListens(ctx)+` l JOIN mapped_artist_tracks at2 ON l.track_id = at2.track_id
 			GROUP BY at2.artist_id
-		) WHERE artist_id = `+primaryID, arg).Scan(&artist.AllTimeRank)
+	) WHERE artist_id = `+primaryID+`
+	  AND (SELECT COUNT(*) FROM artist_mappings WHERE artist_id = :artist_id) <= 1`, arg).Scan(&artist.AllTimeRank)
 
 	return artist, nil
 }
 
-// Use the artist indexes when filtering to one group. IN counts a track only
-// once even if several artists credited on it resolve to the same primary.
+// Use the artist indexes for track attribution. IN counts a track only once
+// when several stored credits or mapping targets lead to it.
 func mappedArtistTrackIDs(ctx context.Context) string {
 	return `(
-		WITH primary_artist(id) AS (SELECT ` + artistMapping.boundID(ctx, true) + `)
+		WITH primary_artists(id) AS ` + mappedArtistTargets(ctx) + `
 		SELECT track_id FROM artist_tracks
 		WHERE artist_id IN (
-			SELECT id FROM primary_artist
+			SELECT id FROM primary_artists
 			UNION ALL
 			SELECT m.artist_id FROM artist_mappings m
-			JOIN primary_artist p ON m.primary_artist_id = p.id
+			JOIN primary_artists p ON m.primary_artist_id = p.id
 		)
+	)`
+}
+
+func mappedArtistTargets(ctx context.Context) string {
+	id := artistMapping.boundID(ctx, false)
+	return `(
+		SELECT primary_artist_id FROM artist_mappings WHERE artist_id = ` + id + `
+		UNION ALL
+		SELECT ` + id + ` WHERE NOT EXISTS (SELECT 1 FROM artist_mappings WHERE artist_id = :artist_id)
 	)`
 }
 

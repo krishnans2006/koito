@@ -426,7 +426,7 @@ func (s *Sqlite) GetTopAlbumsPaginated(ctx context.Context, opts db.GetItemsOpts
 		filter = ` AND t.original_release_id IN (
 			WITH ArtistReleases AS (
 				SELECT release_id FROM mapped_artist_releases
-				WHERE artist_id = ` + artistMapping.boundID(ctx, true) + `
+			WHERE artist_id IN ` + mappedArtistTargets(ctx) + `
 			)
 			SELECT release_id FROM ArtistReleases
 			UNION

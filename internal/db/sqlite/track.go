@@ -28,7 +28,7 @@ func (s *Sqlite) GetTrack(ctx context.Context, opts db.GetTrackOpts) (*models.Tr
 		}
 		opts.ID = id
 	} else if len(opts.ArtistIDs) > 0 && opts.ReleaseID != 0 {
-		id, err := trackByTrackInfo(ctx, s.db, opts.Title, opts.ReleaseID, opts.ArtistIDs)
+		id, err := trackByTrackInfo(ctx, s.db, opts.Title, opts.ReleaseID, opts.ArtistIDs, false)
 		if errors.Is(err, sql.ErrNoRows) {
 			return nil, fmt.Errorf("GetTrack: by track info: %w", db.ErrNotFound)
 		}
@@ -94,21 +94,25 @@ func (s *Sqlite) getTrackByID(ctx context.Context, id int32, resolveMapping bool
 // trackByTrackInfo finds a track by title + release + all artist IDs. Mirrors GetTrackByTrackInfo.
 func trackByTrackInfo(ctx context.Context, q interface {
 	QueryRowContext(context.Context, string, ...any) *sql.Row
-}, title string, releaseID int32, artistIDs []int32) (int32, error) {
+}, title string, releaseID int32, artistIDs []int32, exactCredits bool) (int32, error) {
 	if len(artistIDs) == 0 {
 		return 0, errors.New("trackByTrackInfo: no artist IDs provided")
 	}
 	placeholders := strings.Repeat("?,", len(artistIDs))
 	placeholders = placeholders[:len(placeholders)-1]
+	var exact string
+	if exactCredits {
+		exact = `AND COUNT(*) = (SELECT COUNT(*) FROM artist_tracks WHERE track_id = t.id)`
+	}
 	// A primary created with a different recording ID can share the source's title and credits.
 	query := fmt.Sprintf(`
 		SELECT t.id FROM tracks_with_title t
 		JOIN artist_tracks at2 ON at2.track_id = t.id
 		WHERE t.title = ? AND t.release_id = ? AND at2.artist_id IN (%s)
 		GROUP BY t.id
-		HAVING COUNT(DISTINCT at2.artist_id) = ?
+		HAVING COUNT(DISTINCT at2.artist_id) = ? %s
 		ORDER BY EXISTS (SELECT 1 FROM track_mappings WHERE track_id = t.id) DESC, t.id
-		LIMIT 1`, placeholders)
+		LIMIT 1`, placeholders, exact)
 
 	args := make([]any, 2+len(artistIDs)+1)
 	args[0] = title

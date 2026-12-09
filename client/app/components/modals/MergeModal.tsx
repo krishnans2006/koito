@@ -15,7 +15,7 @@ import type {
 import { Link, useNavigate } from "react-router";
 import SubHeader from "../primitives/SubHeader";
 import { AsyncButton } from "../AsyncButton";
-import CreatePrimaryTrackForm from "./CreatePrimaryTrackForm";
+import CreatePrimaryItemForm from "./CreatePrimaryItemForm";
 
 interface Props {
   onClose: () => void;
@@ -44,6 +44,9 @@ export default function MergeModal(props: Props) {
   const type = props.type.toLowerCase() as ItemType;
   const action = isMapping ? "Map" : "Merge";
   const primary = props.mappings?.[0];
+  const canCreatePrimary = isMapping && (type === "artist"
+    ? !props.mappings?.some((mapping) => mapping.primary_id === props.currentId)
+    : !primary);
 
   const toggleSelect = ({ title, id }: { title: string; id: number }) => {
     setMergeTarget({ title, id });
@@ -105,8 +108,9 @@ export default function MergeModal(props: Props) {
   if (creatingPrimary) {
     return (
       <Modal isOpen onClose={props.onClose}>
-        <SubHeader>Create primary track</SubHeader>
-        <CreatePrimaryTrackForm
+        <SubHeader>{type === "artist" ? "Create or map primary artists" : `Create primary ${type}`}</SubHeader>
+        <CreatePrimaryItemForm
+          type={type}
           sourceId={props.currentId}
           title={props.currentTitle}
           onCancel={() => setCreatingPrimary(false)}
@@ -120,7 +124,9 @@ export default function MergeModal(props: Props) {
       <SubHeader>{action} {props.type}s</SubHeader>
       {isMapping && (
         <p className="mb-4">
-          Group past and future plays under the primary {type}. Use Unmap to undo.
+          {type === "artist"
+            ? "Apply artist credits to past and future plays. Use Unmap to remove a credit mapping."
+            : `Group past and future plays under the primary ${type}. Use Unmap to undo.`}
         </p>
       )}
       <div className="flex flex-col items-center">
@@ -178,46 +184,58 @@ export default function MergeModal(props: Props) {
           </div>
         ) : null}
       </div>
-      {isMapping && type === "track" && !primary && (
+      {canCreatePrimary && (
         <button
           type="button"
           className="mt-4 underline"
           disabled={loading}
           onClick={() => setCreatingPrimary(true)}
         >
-          Create primary track
+          {type === "artist" ? "Create or map primary artists" : `Create primary ${type}`}
         </button>
       )}
       {primary && (
         <div className="mt-5">
-          <SubHeader>
-            {props.type}s mapped to{" "}
-            <Link
-              className="underline"
-              to={`/${type}/${primary.primary_id}`}
-              onClick={props.onClose}
-            >
-              {primary.primary_title}
-            </Link>
-          </SubHeader>
+          {type === "artist" ? <SubHeader>Artist mappings</SubHeader> : (
+            <SubHeader>
+              {props.type}s mapped to{" "}
+              <Link
+                className="underline"
+                to={`/${type}/${primary.primary_id}`}
+                onClick={props.onClose}
+              >
+                {primary.primary_title}
+              </Link>
+            </SubHeader>
+          )}
           <ul className="space-y-2">
             {props.mappings?.map((mapping) => (
               <li
-                key={mapping.item_id}
+                key={`${mapping.item_id}-${mapping.primary_id}`}
                 className="flex flex-wrap items-center justify-between gap-2"
               >
-                <Link
-                  className="underline"
-                  to={`/${type}/${mapping.item_id}`}
-                  onClick={props.onClose}
-                >
-                  {mapping.item_title}
-                </Link>
+                <span>
+                  <Link
+                    className="underline"
+                    to={`/${type}/${mapping.item_id}`}
+                    onClick={props.onClose}
+                  >
+                    {mapping.item_title}
+                  </Link>
+                  {type === "artist" && (
+                    <>
+                      {" → "}
+                      <Link className="underline" to={`/artist/${mapping.primary_id}`} onClick={props.onClose}>
+                        {mapping.primary_title}
+                      </Link>
+                    </>
+                  )}
+                </span>
                 <button
                   type="button"
                   className="fg bg rounded p-2 hover:underline"
                   disabled={loading}
-                  aria-label={`Unmap ${mapping.item_title}`}
+                  aria-label={`Unmap ${mapping.item_title} from ${mapping.primary_title}`}
                   onClick={() =>
                     runAction(() =>
                       unmapItem(type, mapping.item_id, mapping.primary_id)

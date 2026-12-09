@@ -435,7 +435,7 @@ func TestCreatePrimaryTrack(t *testing.T) {
 	doSubmitListens(t)
 
 	const body = `{
-		"title":"Love Story",
+		"name":"Love Story",
 		"mbid":"10000000-0000-4000-8000-000000000001",
 		"album":{"name":"New release","mbid":"10000000-0000-4000-8000-000000000002"},
 		"artists":[{"name":"New artist","mbid":"10000000-0000-4000-8000-000000000003"}]
@@ -445,17 +445,28 @@ func TestCreatePrimaryTrack(t *testing.T) {
 	defer resp.Body.Close()
 	require.Equal(t, http.StatusCreated, resp.StatusCode)
 
-	var primary struct{ ID int32 }
+	var primary struct{ IDs []int32 }
 	require.NoError(t, json.NewDecoder(resp.Body).Decode(&primary))
-	require.Positive(t, primary.ID)
-	path := fmt.Sprintf("/apis/web/v1/track/%d/mappings", primary.ID)
+	require.Len(t, primary.IDs, 1)
+	primaryID := primary.IDs[0]
+	require.Positive(t, primaryID)
+	retry, err := makeAuthRequest(t, session, http.MethodPost, "/apis/web/v1/track/1/mappings/primary",
+		strings.NewReader(`{"mbid":"10000000-0000-4000-8000-000000000001"}`))
+	require.NoError(t, err)
+	defer retry.Body.Close()
+	require.Equal(t, http.StatusCreated, retry.StatusCode)
+	var reused struct{ IDs []int32 }
+	require.NoError(t, json.NewDecoder(retry.Body).Decode(&reused))
+	require.Equal(t, primary.IDs, reused.IDs)
+
+	path := fmt.Sprintf("/apis/web/v1/track/%d/mappings", primaryID)
 	resp, err = makeAuthRequest(t, session, http.MethodPost, path, strings.NewReader(`{"item_id":2}`))
 	require.NoError(t, err)
 	resp.Body.Close()
 	require.Equal(t, http.StatusNoContent, resp.StatusCode)
 
 	ctx := context.Background()
-	track, err := store.GetTrack(ctx, db.GetTrackOpts{ID: primary.ID})
+	track, err := store.GetTrack(ctx, db.GetTrackOpts{ID: primaryID})
 	require.NoError(t, err)
 	require.Equal(t, "Love Story", track.Title)
 	require.Equal(t, "10000000-0000-4000-8000-000000000001", track.MbzID.String())
@@ -469,21 +480,21 @@ func TestCreatePrimaryTrack(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, "New release", album.Title)
 	require.Equal(t, "10000000-0000-4000-8000-000000000002", album.MbzID.String())
-	rawCount, err := store.Count(`SELECT COUNT(*) FROM listens WHERE track_id = ?`, primary.ID)
+	rawCount, err := store.Count(`SELECT COUNT(*) FROM listens WHERE track_id = ?`, primaryID)
 	require.NoError(t, err)
 	require.Zero(t, rawCount)
 
 	// A failed attempt leaves no new metadata behind.
 	resp, err = makeAuthRequest(t, session, http.MethodPost, "/apis/web/v1/track/1/mappings/primary",
-		strings.NewReader(`{"title":"Conflicting track","album":{"name":"Conflicting album"},"artists":[{"name":"Conflicting artist"}]}`))
+		strings.NewReader(`{"name":"Conflicting track","album":{"name":"Conflicting album"},"artists":[{"name":"Conflicting artist"}]}`))
 	require.NoError(t, err)
 	resp.Body.Close()
 	require.Equal(t, http.StatusConflict, resp.StatusCode)
 	_, err = store.GetArtist(ctx, db.GetArtistOpts{Name: "Conflicting artist"})
 	require.ErrorIs(t, err, db.ErrNotFound)
 
-	require.NoError(t, store.UnmapItem(ctx, db.ItemTrack, 1, primary.ID))
-	track, err = store.GetTrack(ctx, db.GetTrackOpts{ID: primary.ID})
+	require.NoError(t, store.UnmapItem(ctx, db.ItemTrack, 1, primaryID))
+	track, err = store.GetTrack(ctx, db.GetTrackOpts{ID: primaryID})
 	require.NoError(t, err)
 	require.EqualValues(t, 1, track.ListenCount)
 }

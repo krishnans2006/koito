@@ -1,6 +1,7 @@
 package handlers
 
 import (
+	"context"
 	"net/http"
 	"strconv"
 	"strings"
@@ -21,6 +22,7 @@ type searchStore interface {
 	db.ArtistStore
 	db.AlbumStore
 	db.TrackStore
+	GetItemMappings(ctx context.Context, item db.ItemType, id int32) ([]models.ItemMapping, error)
 }
 
 func SearchHandler(store searchStore) http.HandlerFunc {
@@ -46,11 +48,29 @@ func SearchHandler(store searchStore) http.HandlerFunc {
 			idStr := strings.TrimPrefix(q, "id:")
 			id, _ := strconv.Atoi(idStr)
 
-			artist, err := store.GetArtist(ctx, db.GetArtistOpts{ID: int32(id), ResolveMapping: !originalArtists})
+			artist, err := store.GetArtist(ctx, db.GetArtistOpts{ID: int32(id)})
 			if err != nil {
 				l.Debug().Msg("No artists found with id")
 			}
-			if artist != nil {
+			if artist != nil && artist.Mapped && !originalArtists {
+				mappings, err := store.GetItemMappings(ctx, db.ItemArtist, artist.ID)
+				if err != nil {
+					l.Err(err).Msg("Failed to resolve artist mappings in search")
+					utils.WriteError(w, "failed to search in database", http.StatusInternalServerError)
+					return
+				}
+				for _, mapping := range mappings {
+					if mapping.ItemID != artist.ID {
+						continue
+					}
+					primary, err := store.GetArtist(ctx, db.GetArtistOpts{ID: mapping.PrimaryID})
+					if err != nil {
+						l.Debug().Err(err).Msg("No artist found for mapping target")
+						continue
+					}
+					artists = append(artists, primary)
+				}
+			} else if artist != nil {
 				artists = append(artists, artist)
 			}
 

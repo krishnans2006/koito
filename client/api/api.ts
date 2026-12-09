@@ -109,23 +109,24 @@ function mapItem(type: ItemType, from: number, to: number): Promise<Response> {
     body: JSON.stringify({ item_id: from }),
   });
 }
-type PrimaryTrackMetadata = {
-  title: string;
-  mbid?: string;
-  album: { name: string; mbid?: string };
-  artists: { name: string; mbid?: string }[];
+type NamedMappingItem = { name: string; mbid?: string };
+
+type PrimaryItemMetadata = Partial<NamedMappingItem> & {
+  album?: NamedMappingItem;
+  artists?: NamedMappingItem[];
 };
 
-async function createPrimaryTrack(
+async function createPrimaryItem(
+  type: ItemType,
   sourceId: number,
-  metadata: PrimaryTrackMetadata,
-): Promise<{ id: number }> {
-  const response = await fetch(`/apis/web/v1/track/${sourceId}/mappings/primary`, {
+  metadata: PrimaryItemMetadata,
+): Promise<{ ids: number[] }> {
+  const response = await fetch(`/apis/web/v1/${type}/${sourceId}/mappings/primary`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(metadata),
   });
-  return handleJson<{ id: number }>(response);
+  return handleJson<{ ids: number[] }>(response);
 }
 
 function unmapItem(type: ItemType, from: number, to: number): Promise<Response> {
@@ -349,7 +350,7 @@ export {
   mergeTracks,
   getMappings,
   mapItem,
-  createPrimaryTrack,
+  createPrimaryItem,
   unmapItem,
   mergeAlbums,
   mergeArtists,

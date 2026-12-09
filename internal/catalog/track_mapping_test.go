@@ -148,10 +148,12 @@ func TestPrimaryTrackWithSameTitlePreservesMatching(t *testing.T) {
 
 	var sourceID int32
 	require.NoError(t, store.QueryRow(`SELECT track_id FROM listens`).Scan(&sourceID))
-	primaryID, err := store.CreatePrimaryTrack(ctx, sourceID, db.CreatePrimaryTrackOpts{
-		Title: opts.TrackTitle, RecordingMbzID: uuid.New(),
+	primaryIDs, err := store.CreatePrimaryItem(ctx, db.ItemTrack, sourceID, db.CreatePrimaryItemOpts{
+		NamedMappingItem: db.NamedMappingItem{Name: opts.TrackTitle, MBID: uuid.New()},
 	})
 	require.NoError(t, err)
+	require.Len(t, primaryIDs, 1)
+	primaryID := primaryIDs[0]
 
 	opts.Time = opts.Time.Add(time.Second)
 	require.NoError(t, catalog.SubmitListen(ctx, store, opts))
@@ -185,12 +187,19 @@ func TestUnmappedPrimaryMetadataDropsOutOfSearch(t *testing.T) {
 
 	const correctedArtist = "Corrected Credit"
 	for _, separateAlbum := range []bool{false, true} {
-		opts := db.CreatePrimaryTrackOpts{Title: title, Artists: []db.NamedMappingItem{{Name: correctedArtist}}}
+		opts := db.CreatePrimaryItemOpts{
+			NamedMappingItem: db.NamedMappingItem{Name: title}, Artists: []db.NamedMappingItem{{Name: correctedArtist}},
+		}
 		if separateAlbum {
 			opts.Album.Name = "Corrected Release"
 		}
-		primaryID, err := store.CreatePrimaryTrack(ctx, source.ID, opts)
+		primaryIDs, err := store.CreatePrimaryItem(ctx, db.ItemTrack, source.ID, opts)
 		require.NoError(t, err)
+		require.Len(t, primaryIDs, 1)
+		primaryID := primaryIDs[0]
+		reused, err := store.CreatePrimaryItem(ctx, db.ItemTrack, source.ID, opts)
+		require.NoError(t, err)
+		require.Equal(t, primaryIDs, reused)
 		primary, err := store.GetTrack(ctx, db.GetTrackOpts{ID: primaryID})
 		require.NoError(t, err)
 		artistID := primary.Artists[0].ID

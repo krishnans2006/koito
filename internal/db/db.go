@@ -67,11 +67,8 @@ type TrackStore interface {
 	AddArtistsToAlbum(ctx context.Context, opts AddArtistsToAlbumOpts) error
 }
 
-type PrimaryTrackStore interface {
-	CreatePrimaryTrack(ctx context.Context, sourceID int32, opts CreatePrimaryTrackOpts) (int32, error)
-}
-
 type ItemMappingStore interface {
+	CreatePrimaryItem(ctx context.Context, item ItemType, sourceID int32, opts CreatePrimaryItemOpts) ([]int32, error)
 	MapItem(ctx context.Context, item ItemType, fromID, toID int32) error
 	UnmapItem(ctx context.Context, item ItemType, fromID, toID int32) error
 	GetItemMappings(ctx context.Context, item ItemType, id int32) ([]models.ItemMapping, error)
@@ -124,7 +121,6 @@ type DB interface {
 	ArtistStore
 	AlbumStore
 	TrackStore
-	PrimaryTrackStore
 	ItemMappingStore
 	VisibilityStore
 	ListenStore

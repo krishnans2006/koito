@@ -70,7 +70,7 @@ export default function MediaLayout(props: Props) {
   const [visibilityError, setVisibilityError] = useState("");
   const { user } = useAppContext();
   const itemType = props.type.toLowerCase() as ItemType;
-  const mapping = props.mappings.find((m) => m.item_id === props.id);
+  const mappings = props.mappings.filter((mapping) => mapping.item_id === props.id);
   const VisibilityIcon = props.hidden ? Eye : EyeOff;
   const visibilityAction = props.hidden ? "Show to guests" : "Hide from guests";
 
@@ -163,15 +163,17 @@ export default function MediaLayout(props: Props) {
               </h5>
             </div>
             <div className="flex flex-col gap-1.5 items-start">
-              {mapping && (
+              {mappings.length > 0 && (
                 <p>
                   Mapped to{" "}
-                  <Link
-                    className="hover:underline"
-                    to={`/${itemType}/${mapping.primary_id}`}
-                  >
-                    {mapping.primary_title}
-                  </Link>
+                  {mappings.map((mapping, index) => (
+                    <span key={mapping.primary_id}>
+                      {index > 0 && ", "}
+                      <Link className="hover:underline" to={`/${itemType}/${mapping.primary_id}`}>
+                        {mapping.primary_title}
+                      </Link>
+                    </span>
+                  ))}
                 </p>
               )}
               {props.subContent}

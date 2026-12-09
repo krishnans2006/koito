@@ -5,39 +5,34 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
-	"slices"
 	"strings"
 
 	"github.com/gabehf/koito/internal/db"
 	"github.com/google/uuid"
 )
 
-func (s *Sqlite) CreatePrimaryTrack(ctx context.Context, sourceID int32, opts db.CreatePrimaryTrackOpts) (int32, error) {
-	title := strings.TrimSpace(opts.Title)
+func resolvePrimaryTrack(ctx context.Context, tx *sql.Tx, sourceID int32, opts db.CreatePrimaryItemOpts) (int32, error) {
+	if opts.MBID != uuid.Nil {
+		id, err := mappingItemByMBID(ctx, tx, trackMapping, opts.MBID)
+		if !errors.Is(err, sql.ErrNoRows) {
+			return id, err
+		}
+	}
+	title := strings.TrimSpace(opts.Name)
 	if title == "" {
-		return 0, db.ErrInvalidPrimaryTrack
+		return 0, db.ErrInvalidPrimaryItem
 	}
-	tx, err := s.db.BeginTx(ctx, nil)
-	if err != nil {
-		return 0, fmt.Errorf("CreatePrimaryTrack: BeginTx: %w", err)
-	}
-	defer tx.Rollback()
 
 	var albumID int32
-	err = tx.QueryRowContext(ctx, `SELECT release_id FROM tracks WHERE id = ?`, sourceID).Scan(&albumID)
-	if errors.Is(err, sql.ErrNoRows) {
-		return 0, db.ErrNotFound
-	}
-	if err != nil {
+	if err := tx.QueryRowContext(ctx, `SELECT release_id FROM tracks WHERE id = ?`, sourceID).Scan(&albumID); err != nil {
 		return 0, err
 	}
-
 	artistIDs, err := primaryTrackArtists(ctx, tx, sourceID, opts.Artists)
 	if err != nil {
 		return 0, err
 	}
 	if len(artistIDs) == 0 {
-		return 0, db.ErrInvalidPrimaryTrack
+		return 0, fmt.Errorf("%w: add at least one artist to the track", db.ErrInvalidPrimaryItem)
 	}
 	if strings.TrimSpace(opts.Album.Name) != "" || opts.Album.MBID != uuid.Nil {
 		albumID, err = primaryTrackAlbum(ctx, tx, artistIDs, opts.Album)
@@ -46,84 +41,38 @@ func (s *Sqlite) CreatePrimaryTrack(ctx context.Context, sourceID int32, opts db
 		}
 	}
 
-	existingID, err := trackByTrackInfo(ctx, tx, title, albumID, artistIDs)
-	if err == nil && (existingID != sourceID || opts.RecordingMbzID == uuid.Nil) {
-		return 0, db.ErrPrimaryTrackExists
-	}
-	if err != nil && !errors.Is(err, sql.ErrNoRows) {
-		return 0, err
-	}
-	if opts.RecordingMbzID != uuid.Nil {
-		var exists bool
-		err = tx.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM tracks WHERE musicbrainz_id = ?)`,
-			opts.RecordingMbzID.String()).Scan(&exists)
-		if err != nil {
-			return 0, err
-		}
-		if exists {
-			return 0, db.ErrPrimaryTrackExists
+	if opts.MBID == uuid.Nil {
+		id, err := trackByTrackInfo(ctx, tx, title, albumID, artistIDs, true)
+		if !errors.Is(err, sql.ErrNoRows) {
+			return id, err
 		}
 	}
-
-	// A replacement track supplies its own credits. Existing album credits
-	// belong to the release, and a new release already has its own credits.
-	id, err := insertTrack(ctx, tx, db.SaveTrackOpts{
-		Title: title, AlbumID: albumID, ArtistIDs: artistIDs, RecordingMbzID: opts.RecordingMbzID,
+	// Credits for a replacement track belong to the track and any newly created album.
+	return insertTrack(ctx, tx, db.SaveTrackOpts{
+		Title: title, AlbumID: albumID, ArtistIDs: artistIDs, RecordingMbzID: opts.MBID,
 	}, false)
-	if err != nil {
-		return 0, err
-	}
-	if err := insertMapping(ctx, tx, trackMapping, sourceID, id); err != nil {
-		return 0, err
-	}
-	return id, tx.Commit()
 }
 
 func primaryTrackArtists(ctx context.Context, tx *sql.Tx, sourceID int32, artists []db.NamedMappingItem) ([]int32, error) {
+	if len(artists) > 0 {
+		return resolveMappingArtists(ctx, tx, artists)
+	}
+	rows, err := tx.QueryContext(ctx, `
+		SELECT artist_id FROM artist_tracks WHERE track_id = ? ORDER BY is_primary DESC, artist_id
+	`, sourceID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
 	var ids []int32
-	if len(artists) == 0 {
-		rows, err := tx.QueryContext(ctx, `
-			SELECT artist_id FROM artist_tracks WHERE track_id = ? ORDER BY is_primary DESC, artist_id
-		`, sourceID)
-		if err != nil {
-			return nil, err
-		}
-		defer rows.Close()
-		for rows.Next() {
-			var id int32
-			if err := rows.Scan(&id); err != nil {
-				return nil, err
-			}
-			ids = append(ids, id)
-		}
-		return ids, rows.Err()
-	}
-	for _, artist := range artists {
-		name := strings.TrimSpace(artist.Name)
+	for rows.Next() {
 		var id int32
-		var err error
-		if artist.MBID != uuid.Nil {
-			err = tx.QueryRowContext(ctx, `SELECT id FROM artists WHERE musicbrainz_id = ?`,
-				artist.MBID.String()).Scan(&id)
-		} else {
-			err = tx.QueryRowContext(ctx, `
-				SELECT artist_id FROM artist_aliases WHERE alias = ? ORDER BY is_primary DESC, artist_id LIMIT 1
-			`, name).Scan(&id)
-		}
-		if errors.Is(err, sql.ErrNoRows) {
-			if name == "" {
-				return nil, db.ErrInvalidPrimaryTrack
-			}
-			id, err = insertArtist(ctx, tx, db.SaveArtistOpts{Name: name, MusicBrainzID: artist.MBID})
-		}
-		if err != nil {
+		if err := rows.Scan(&id); err != nil {
 			return nil, err
 		}
-		if !slices.Contains(ids, id) {
-			ids = append(ids, id)
-		}
+		ids = append(ids, id)
 	}
-	return ids, nil
+	return ids, rows.Err()
 }
 
 func primaryTrackAlbum(ctx context.Context, tx *sql.Tx, artistIDs []int32, album db.NamedMappingItem) (int32, error) {
@@ -131,8 +80,7 @@ func primaryTrackAlbum(ctx context.Context, tx *sql.Tx, artistIDs []int32, album
 	var id int32
 	var err error
 	if album.MBID != uuid.Nil {
-		err = tx.QueryRowContext(ctx, `SELECT id FROM releases WHERE musicbrainz_id = ?`,
-			album.MBID.String()).Scan(&id)
+		id, err = mappingItemByMBID(ctx, tx, albumMapping, album.MBID)
 	} else {
 		id, err = releaseByArtistAndTitles(ctx, tx, artistIDs[0], []string{title}, false)
 	}
@@ -140,7 +88,7 @@ func primaryTrackAlbum(ctx context.Context, tx *sql.Tx, artistIDs []int32, album
 		return id, err
 	}
 	if title == "" {
-		return 0, db.ErrInvalidPrimaryTrack
+		return 0, db.ErrInvalidPrimaryItem
 	}
 	return insertAlbum(ctx, tx, db.SaveAlbumOpts{
 		Title: title, ArtistIDs: artistIDs, MusicBrainzID: album.MBID,

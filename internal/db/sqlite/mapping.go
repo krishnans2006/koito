@@ -62,7 +62,9 @@ func (m mappingTable) boundID(ctx context.Context, resolve bool) string {
 	id := ":" + m.key
 	result := id
 	if resolve {
-		result = "COALESCE((SELECT primary_" + m.key + " FROM " + m.table + " WHERE " + m.key + " = " + id + "), " + id + ")"
+		primary := "primary_" + m.key
+		result = "COALESCE((SELECT " + primary + " FROM " + m.table + " WHERE " + m.key + " = " + id +
+			" ORDER BY " + primary + " LIMIT 1), " + id + ")"
 	}
 	if db.GuestVisibility(ctx) {
 		result = "CASE WHEN " + m.visible(id) + " THEN " + result + " END"
@@ -85,13 +87,16 @@ func (s *Sqlite) MapItem(ctx context.Context, item db.ItemType, fromID, toID int
 	}
 	defer tx.Rollback()
 
-	if err := insertMapping(ctx, tx, m, fromID, toID); err != nil {
+	if err := insertMapping(ctx, tx, m, fromID, toID, false); err != nil {
 		return err
 	}
 	return tx.Commit()
 }
 
-func insertMapping(ctx context.Context, tx *sql.Tx, m mappingTable, fromID, toID int32) error {
+func insertMapping(ctx context.Context, tx *sql.Tx, m mappingTable, fromID, toID int32, allowMultiple bool) error {
+	if fromID <= 0 || toID <= 0 || fromID == toID {
+		return db.ErrInvalidItemMapping
+	}
 	// Start with a write so concurrent mapping edits do not have to upgrade
 	// a read snapshot. A source cannot also be a primary, or vice versa.
 	primaryKey := "primary_" + m.key
@@ -102,8 +107,9 @@ func insertMapping(ctx context.Context, tx *sql.Tx, m mappingTable, fromID, toID
 		AND NOT EXISTS (
 			SELECT 1 FROM `+m.table+` WHERE `+primaryKey+` = ?1 OR `+m.key+` = ?2
 		)
-		ON CONFLICT (`+m.key+`) DO NOTHING
-	`, fromID, toID)
+		AND (?3 OR NOT EXISTS (SELECT 1 FROM `+m.table+` WHERE `+m.key+` = ?1))
+		ON CONFLICT DO NOTHING
+	`, fromID, toID, allowMultiple)
 	if err != nil {
 		return fmt.Errorf("MapItem: insert: %w", err)
 	}
@@ -160,13 +166,19 @@ func (s *Sqlite) GetItemMappings(ctx context.Context, item db.ItemType, id int32
 	if err != nil {
 		return nil, err
 	}
+	targets := "target.id = " + m.boundID(ctx, true)
+	if item == db.ItemArtist {
+		targets = `target.id IN (SELECT :artist_id UNION ALL
+			SELECT primary_artist_id FROM artist_mappings WHERE artist_id = :artist_id)` +
+			guestFilter(ctx, m.visible(":artist_id"))
+	}
 	rows, err := s.db.QueryContext(ctx, `
 		SELECT source.id, source.`+m.title+`, target.id, target.`+m.title+`
 		FROM `+m.table+` m
 		JOIN `+m.titles+` source ON source.id = m.`+m.key+`
 		JOIN `+m.titles+` target ON target.id = m.primary_`+m.key+`
-		WHERE target.id = `+m.boundID(ctx, true)+guestFilter(ctx, m.visible("source.id"))+`
-		ORDER BY source.`+m.title+`, source.id
+		WHERE `+targets+guestFilter(ctx, m.visible("source.id"))+`
+		ORDER BY source.`+m.title+`, source.id, target.`+m.title+`, target.id
 	`, sql.Named(m.key, id))
 	if err != nil {
 		return nil, err

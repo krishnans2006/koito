@@ -7,7 +7,6 @@ import (
 	"github.com/gabehf/koito/internal/db"
 	"github.com/gabehf/koito/internal/logger"
 	"github.com/gabehf/koito/internal/utils"
-	"github.com/google/uuid"
 )
 
 func GetItemMappingsHandler(store db.ItemMappingStore, item db.ItemType) http.HandlerFunc {
@@ -85,44 +84,35 @@ func UnmapItemHandler(store db.ItemMappingStore, item db.ItemType) http.HandlerF
 	}
 }
 
-func CreatePrimaryTrackHandler(store db.PrimaryTrackStore) http.HandlerFunc {
+func CreatePrimaryItemHandler(store db.ItemMappingStore, item db.ItemType) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		ctx := r.Context()
-		l := logger.FromContext(ctx)
-
 		sourceID, err := utils.ParseIDParam(r, "id")
 		if err != nil || sourceID <= 0 {
-			utils.WriteError(w, "invalid track id", http.StatusBadRequest)
+			utils.WriteError(w, "invalid "+string(item)+" id", http.StatusBadRequest)
 			return
 		}
-		body, err := utils.DecodeBody[struct {
-			Title   string                `json:"title"`
-			MBID    uuid.UUID             `json:"mbid"`
-			Album   db.NamedMappingItem   `json:"album"`
-			Artists []db.NamedMappingItem `json:"artists"`
-		}](r)
+		body, err := utils.DecodeBody[db.CreatePrimaryItemOpts](r)
 		if err != nil {
 			utils.WriteError(w, "invalid request body or MusicBrainz ID", http.StatusBadRequest)
 			return
 		}
-		id, err := store.CreatePrimaryTrack(ctx, sourceID, db.CreatePrimaryTrackOpts{
-			Title: body.Title, RecordingMbzID: body.MBID, Album: body.Album, Artists: body.Artists,
-		})
+		ids, err := store.CreatePrimaryItem(ctx, item, sourceID, body)
 		switch {
 		case err == nil:
 			statsCacheVersion.Add(1)
 			utils.WriteJSON(w, http.StatusCreated, struct {
-				ID int32 `json:"id"`
-			}{ID: id})
-		case errors.Is(err, db.ErrInvalidPrimaryTrack):
+				IDs []int32 `json:"ids"`
+			}{IDs: ids})
+		case errors.Is(err, db.ErrInvalidPrimaryItem), errors.Is(err, db.ErrInvalidItemMapping):
 			utils.WriteError(w, err.Error(), http.StatusBadRequest)
 		case errors.Is(err, db.ErrNotFound):
-			utils.WriteError(w, "track not found", http.StatusNotFound)
-		case errors.Is(err, db.ErrPrimaryTrackExists), errors.Is(err, db.ErrItemMappingConflict):
+			utils.WriteError(w, string(item)+" not found", http.StatusNotFound)
+		case errors.Is(err, db.ErrItemMappingConflict):
 			utils.WriteError(w, err.Error(), http.StatusConflict)
 		default:
-			l.Err(err).Msg("CreatePrimaryTrackHandler: Failed to create primary track")
-			utils.WriteError(w, "failed to create primary track", http.StatusInternalServerError)
+			logger.FromContext(ctx).Err(err).Msg("CreatePrimaryItemHandler: Failed to create mapping targets")
+			utils.WriteError(w, "failed to create primary "+string(item), http.StatusInternalServerError)
 		}
 	}
 }

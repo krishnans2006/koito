@@ -34,7 +34,13 @@ Note that you can only edit images on an artist or album page, as the image show
 
 Open **Map Tracks**, **Map Albums**, or **Map Artists** on the page you want to use as primary. Search for the other item, select it, and confirm the mapping. You can reverse the direction before saving.
 
-If the primary track does not exist yet, open **Map Tracks** on the original track and choose **Create primary track**. Enter a title and optionally specify an album, artist credits, and MusicBrainz IDs. Leave album and artist fields blank to keep the original credits. Existing MusicBrainz IDs reuse the corresponding artist or album. Artist credits entered for the track apply to the track and to any new album created by the form. The new track starts with no scrobbles of its own and can be selected as the primary for additional mappings.
+To give an album a corrected title, open **Map Albums** on the original album, choose **Create primary album**, and enter the title. The new album gets the original album's artist credits. Tracks from the original album display under the primary album automatically.
+
+To replace a combined artist credit, open **Map Artists** on the original artist and choose **Create or map primary artists**. Enter one artist per row and add rows as needed. Koito reuses artists with matching names or MusicBrainz IDs. Each target artist is credited on all affected tracks and albums, and each play counts once per credited artist. Use **Unmap** next to a target to remove that credit mapping. Removing the last target restores the original credit.
+
+To create a primary track, open **Map Tracks** on the original track and choose **Create primary track**. Leave the album and artist fields blank to keep the original credits. Artist credits entered for the track apply to the track and to any new album created by the form. The new track starts with no scrobbles of its own and can be selected as the primary for additional mappings.
+
+All three forms accept MusicBrainz IDs. An existing ID selects the corresponding item in Koito. To create an item with a new ID, enter its name or title alongside the ID.
 
 Koito groups existing and future scrobbles under the primary item in history, activity, and rankings. An album mapping moves the displayed tracks to the primary album. An artist mapping updates the displayed credits on their tracks and albums. When all three mappings apply, Koito uses the primary track first, then resolves its album and artist credits. Each play keeps the duration and stored track of the version you listened to.
 
