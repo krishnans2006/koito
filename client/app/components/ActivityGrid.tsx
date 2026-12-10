@@ -1,6 +1,8 @@
 import { useQuery } from "@tanstack/react-query";
+import { ChevronDown, ChevronUp } from "lucide-react";
 import { useState } from "react";
 import { apiFetch, type ListenActivityResponse } from "api/api";
+import useWindowWidth from "~/hooks/useWindowWidth";
 import { useAppContext } from "~/providers/AppProvider";
 import CardHeader from "./primitives/CardHeader";
 
@@ -9,6 +11,7 @@ interface Props {
   albumId?: number;
   trackId?: number;
   firstListen?: number; // Unix seconds
+  paginateYears?: boolean;
 }
 
 const DAY_MS = 86_400_000;
@@ -31,9 +34,12 @@ export default function ActivityGrid({
   albumId = 0,
   trackId = 0,
   firstListen,
+  paginateYears = false,
 }: Props) {
   const { firstActivity } = useAppContext();
+  const width = useWindowWidth();
   const [year, setYear] = useState<number | null>(null);
+  const [yearPage, setYearPage] = useState(0);
   const [hover, setHover] = useState<{
     label: string;
     x: number;
@@ -53,6 +59,23 @@ export default function ActivityGrid({
     { length: Math.max(1, currentYear - firstYear + 1) },
     (_, index) => currentYear - index,
   );
+  const yearOptions = [null, ...years];
+  // Six 28px buttons with 4px gaps fit beside the chart at the md breakpoint.
+  const yearRows = width < 768 ? 5 : 6;
+  const yearsPerPage = yearRows - 2;
+  const pageYears = paginateYears && yearOptions.length > yearRows;
+  const lastYearPage = Math.ceil(
+    (yearOptions.length - (yearRows - 1)) / yearsPerPage,
+  );
+  const currentYearPage = pageYears ? Math.min(yearPage, lastYearPage) : 0;
+  const hasNewerYears = currentYearPage > 0;
+  // The first page uses the up arrow's slot for one more year.
+  const firstOption = hasNewerYears ? 1 + currentYearPage * yearsPerPage : 0;
+  const endOption = firstOption + yearsPerPage + (hasNewerYears ? 0 : 1);
+  const hasOlderYears = pageYears && endOption < yearOptions.length;
+  const visibleYears = pageYears
+    ? yearOptions.slice(firstOption, endOption)
+    : yearOptions;
 
   const tomorrow = new Date(today + DAY_MS);
   const start =
@@ -222,9 +245,19 @@ export default function ActivityGrid({
       <div
         role="group"
         aria-label="Activity year"
-        className="flex shrink-0 flex-col gap-1"
+        className={`flex shrink-0 flex-col gap-1 ${paginateYears ? "w-20" : ""}`}
       >
-        {[null, ...years].map((option) => (
+        {hasNewerYears && (
+          <button
+            type="button"
+            aria-label="Show newer years"
+            className="flex items-center justify-center rounded-(--border-radius) py-1.5 text-(--color-fg-secondary) hover:bg-(--color-bg-tertiary)"
+            onClick={() => setYearPage(currentYearPage - 1)}
+          >
+            <ChevronUp size={16} />
+          </button>
+        )}
+        {visibleYears.map((option) => (
           <button
             key={option ?? "past-year"}
             type="button"
@@ -242,6 +275,16 @@ export default function ActivityGrid({
             {option ?? "Past Year"}
           </button>
         ))}
+        {hasOlderYears && (
+          <button
+            type="button"
+            aria-label="Show older years"
+            className="flex items-center justify-center rounded-(--border-radius) py-1.5 text-(--color-fg-secondary) hover:bg-(--color-bg-tertiary)"
+            onClick={() => setYearPage(currentYearPage + 1)}
+          >
+            <ChevronDown size={16} />
+          </button>
+        )}
       </div>
     </section>
   );

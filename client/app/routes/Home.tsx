@@ -27,7 +27,7 @@ export default function Home() {
       <div className="flex-1 flex flex-col items-center gap-10 md:gap-12 min-h-0 min-w-0 mt-8 sm:mt-10 mx-4 sm:mx-10">
         <div className="flex w-full flex-wrap items-start justify-center gap-10 xl:gap-12">
           <AllTimeStats />
-          <ActivityGrid />
+          <ActivityGrid paginateYears />
         </div>
         <PeriodSelector setter={setPeriod} current={period} />
         <div className="container justify-center flex flex-wrap gap-10">
