@@ -28,12 +28,7 @@ func (s *Sqlite) GetAlbum(ctx context.Context, opts db.GetAlbumOpts) (*models.Al
 		}
 		opts.ID = id
 	} else if opts.ArtistID != 0 && opts.Title != "" {
-		var id int32
-		err := s.db.QueryRowContext(ctx, `
-			SELECT r.id FROM releases_with_title r
-			JOIN artist_releases ar ON r.id = ar.release_id
-			WHERE r.title = ? AND ar.artist_id = ? LIMIT 1`,
-			opts.Title, opts.ArtistID).Scan(&id)
+		id, err := releaseByArtistAndTitles(ctx, s.db, opts.ArtistID, []string{opts.Title}, false)
 		if errors.Is(err, sql.ErrNoRows) {
 			return nil, fmt.Errorf("GetAlbum: by artist+title: %w", db.ErrNotFound)
 		}
@@ -42,7 +37,7 @@ func (s *Sqlite) GetAlbum(ctx context.Context, opts db.GetAlbumOpts) (*models.Al
 		}
 		opts.ID = id
 	} else if opts.ArtistID != 0 && len(opts.Titles) > 0 {
-		id, err := s.releaseByArtistAndTitles(ctx, opts.ArtistID, opts.Titles, false)
+		id, err := releaseByArtistAndTitles(ctx, s.db, opts.ArtistID, opts.Titles, false)
 		if errors.Is(err, sql.ErrNoRows) {
 			return nil, fmt.Errorf("GetAlbum: by artist+titles: %w", db.ErrNotFound)
 		}
@@ -52,19 +47,19 @@ func (s *Sqlite) GetAlbum(ctx context.Context, opts db.GetAlbumOpts) (*models.Al
 		opts.ID = id
 	}
 
-	return s.getAlbumByID(ctx, opts.ID)
+	return s.getAlbumByID(ctx, opts.ID, opts.ResolveMapping)
 }
 
-func (s *Sqlite) getAlbumByID(ctx context.Context, id int32) (*models.Album, error) {
+func (s *Sqlite) getAlbumByID(ctx context.Context, id int32, resolveMapping bool) (*models.Album, error) {
 	var ret models.Album
 	var mbzID, image, imageSrc sql.NullString
 	var variousArtists int
 	err := s.db.QueryRowContext(ctx, `
 		SELECT id, musicbrainz_id, image, image_source, various_artists, title,
-		       EXISTS (SELECT 1 FROM hidden_albums h WHERE h.release_id = r.id)
-		FROM releases_with_title r WHERE id = ?`+
-		guestFilter(ctx, "r.id NOT IN (SELECT release_id FROM guest_hidden_albums)"), id).
-		Scan(&ret.ID, &mbzID, &image, &imageSrc, &variousArtists, &ret.Title, &ret.Hidden)
+		       EXISTS (SELECT 1 FROM hidden_albums h WHERE h.release_id = r.id),
+		       `+albumMapping.statusColumns(ctx, "r.id", true)+`
+		FROM releases_with_title r WHERE id = `+albumMapping.boundID(ctx, resolveMapping), sql.Named("release_id", id)).
+		Scan(&ret.ID, &mbzID, &image, &imageSrc, &variousArtists, &ret.Title, &ret.Hidden, &ret.Mapped, &ret.HiddenFromGuests, &ret.Orphaned, &ret.NoDisplayedTracks)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, fmt.Errorf("getAlbumByID: %w", db.ErrNotFound)
 	}
@@ -75,48 +70,37 @@ func (s *Sqlite) getAlbumByID(ctx context.Context, id int32) (*models.Album, err
 	ret.Image = catalog.BuildImageList(parseNullableUUID(image))
 	ret.VariousArtists = variousArtists == 1
 
-	artists, err := s.artistsForRelease(ctx, id)
+	artists, err := s.artistsForRelease(ctx, ret.ID)
 	if err != nil {
 		return nil, fmt.Errorf("getAlbumByID: artists: %w", err)
 	}
 	ret.Artists = artists
 
-	var listenCount int64
-	s.db.QueryRowContext(ctx, `
-		SELECT COUNT(*) FROM `+mappedListens(ctx)+` l JOIN tracks t ON l.track_id = t.id WHERE t.release_id = ?`,
-		id).Scan(&listenCount)
-	ret.ListenCount = listenCount
-
-	var timeListened int64
-	s.db.QueryRowContext(ctx, `
-		SELECT COALESCE(SUM(l.duration), 0)
-		FROM `+mappedListens(ctx)+` l JOIN tracks t ON l.track_id = t.id WHERE t.release_id = ?`,
-		id).Scan(&timeListened)
-	ret.TimeListened = timeListened
-
-	var firstListenUnix int64
+	primaryID := albumMapping.boundID(ctx, true)
+	arg := sql.Named("release_id", ret.ID)
 	err = s.db.QueryRowContext(ctx, `
-		SELECT l.listened_at FROM `+mappedListens(ctx)+` l JOIN tracks t ON l.track_id = t.id
-		WHERE t.release_id = ? ORDER BY l.listened_at ASC LIMIT 1`, id).Scan(&firstListenUnix)
-	if err != nil && !errors.Is(err, sql.ErrNoRows) {
-		return nil, fmt.Errorf("getAlbumByID: first listen: %w", err)
+		SELECT COUNT(*), COALESCE(SUM(l.duration), 0), COALESCE(MIN(l.listened_at), 0)
+		FROM `+mappedListens(ctx)+` l JOIN mapped_tracks t ON l.track_id = t.id
+		WHERE t.release_id = `+primaryID, arg).
+		Scan(&ret.ListenCount, &ret.TimeListened, &ret.FirstListen)
+	if err != nil {
+		return nil, fmt.Errorf("getAlbumByID: listen stats: %w", err)
 	}
-	ret.FirstListen = firstListenUnix
 
-	var rank int64
 	s.db.QueryRowContext(ctx, `
 		SELECT rank FROM (
 			SELECT t.release_id,
 			       RANK() OVER (ORDER BY COUNT(*) DESC) AS rank
-			FROM `+mappedListens(ctx)+` l JOIN tracks t ON l.track_id = t.id
+			FROM `+mappedListens(ctx)+` l JOIN mapped_tracks t ON l.track_id = t.id
 			GROUP BY t.release_id
-		) WHERE release_id = ?`, id).Scan(&rank)
-	ret.AllTimeRank = rank
+		) WHERE release_id = `+primaryID, arg).Scan(&ret.AllTimeRank)
 
 	return &ret, nil
 }
 
-func (s *Sqlite) releaseByArtistAndTitles(ctx context.Context, artistID int32, titles []string, requireNoMbzID bool) (int32, error) {
+func releaseByArtistAndTitles(ctx context.Context, q interface {
+	QueryRowContext(context.Context, string, ...any) *sql.Row
+}, artistID int32, titles []string, requireNoMbzID bool) (int32, error) {
 	if len(titles) == 0 {
 		return 0, errors.New("releaseByArtistAndTitles: no titles provided")
 	}
@@ -130,7 +114,7 @@ func (s *Sqlite) releaseByArtistAndTitles(ctx context.Context, artistID int32, t
 	query := fmt.Sprintf(`
 		SELECT r.id FROM releases_with_title r
 		JOIN artist_releases ar ON r.id = ar.release_id
-		WHERE r.title IN (%s) AND ar.artist_id = ?%s LIMIT 1`, placeholders, noMbz)
+	WHERE r.title IN (%s) AND ar.artist_id = ?%s ORDER BY r.id LIMIT 1`, placeholders, noMbz)
 
 	args := make([]any, len(titles)+1)
 	for i, t := range titles {
@@ -139,7 +123,19 @@ func (s *Sqlite) releaseByArtistAndTitles(ctx context.Context, artistID int32, t
 	args[len(titles)] = artistID
 
 	var id int32
-	err := s.db.QueryRowContext(ctx, query, args...).Scan(&id)
+	err := q.QueryRowContext(ctx, query, args...).Scan(&id)
+	if errors.Is(err, sql.ErrNoRows) {
+		// A mapped primary can credit an artist on the track alone. Use that
+		// credit for matching while the mapping exists, without editing the album.
+		query = fmt.Sprintf(`
+			SELECT r.id FROM releases_with_title r
+			JOIN tracks t ON t.release_id = r.id
+			JOIN artist_tracks at ON at.track_id = t.id
+			WHERE r.title IN (%s) AND at.artist_id = ?%s
+			AND EXISTS (SELECT 1 FROM track_mappings WHERE primary_track_id = t.id)
+			ORDER BY r.id LIMIT 1`, placeholders, noMbz)
+		err = q.QueryRowContext(ctx, query, args...).Scan(&id)
+	}
 	return id, err
 }
 
@@ -147,14 +143,14 @@ func (s *Sqlite) GetAlbumWithNoMbzIDByTitles(ctx context.Context, artistId int32
 	if artistId == 0 || len(titles) == 0 {
 		return nil, errors.New("GetAlbumWithNoMbzIDByTitles: insufficient information")
 	}
-	id, err := s.releaseByArtistAndTitles(ctx, artistId, titles, true)
+	id, err := releaseByArtistAndTitles(ctx, s.db, artistId, titles, true)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, fmt.Errorf("GetAlbumWithNoMbzIDByTitles: %w", db.ErrNotFound)
 	}
 	if err != nil {
 		return nil, fmt.Errorf("GetAlbumWithNoMbzIDByTitles: %w", err)
 	}
-	return s.getAlbumByID(ctx, id)
+	return s.getAlbumByID(ctx, id, false)
 }
 
 func (s *Sqlite) SaveAlbum(ctx context.Context, opts db.SaveAlbumOpts) (*models.Album, error) {
@@ -422,58 +418,45 @@ func (s *Sqlite) GetTopAlbumsPaginated(ctx context.Context, opts db.GetItemsOpts
 	offset := (opts.Page - 1) * opts.Limit
 	t1, t2 := db.TimeframeToTimeRange(opts.Timeframe)
 
-	var rows *sql.Rows
-	var err error
-
+	var filter string
+	args := []any{t1.Unix(), t2.Unix()}
 	if opts.ArtistID != 0 {
-		query := `
-			WITH AlbumCounts AS (
-				SELECT t.release_id, COUNT(*) AS listen_count
-				FROM ` + mappedListens(ctx) + ` l
-				JOIN tracks t ON l.track_id = t.id
-				JOIN artist_releases ar ON t.release_id = ar.release_id
-				WHERE ar.artist_id = ? AND l.listened_at BETWEEN ? AND ?
-				GROUP BY t.release_id
-			),
-			RankedAlbums AS (
-				SELECT release_id, listen_count,
-					   RANK() OVER (ORDER BY listen_count DESC) AS rank,
-					   COUNT(*) OVER () AS total_count
-				FROM AlbumCounts
-				ORDER BY listen_count DESC, release_id
-				LIMIT ? OFFSET ?
+		// Show the primary album for plays from either release, including when
+		// the artist is credited only on the source album.
+		filter = ` AND t.original_release_id IN (
+			WITH ArtistReleases AS (
+				SELECT release_id FROM mapped_artist_releases
+			WHERE artist_id IN ` + mappedArtistTargets(ctx) + `
 			)
-			SELECT r.release_id, rwt.title, rwt.musicbrainz_id, rwt.image, rwt.various_artists, r.listen_count, r.rank, r.total_count
-			FROM RankedAlbums r
-			JOIN releases_with_title rwt ON rwt.id = r.release_id
-			ORDER BY r.rank, r.release_id`
-
-		rows, err = s.db.QueryContext(ctx, query, opts.ArtistID, t1.Unix(), t2.Unix(), opts.Limit, offset)
-	} else {
-		query := `
-			WITH AlbumCounts AS (
-				SELECT t.release_id, COUNT(*) AS listen_count
-				FROM ` + mappedListens(ctx) + ` l
-				JOIN tracks t ON l.track_id = t.id
-				WHERE l.listened_at BETWEEN ? AND ?
-				GROUP BY t.release_id
-			),
-			RankedAlbums AS (
-				SELECT release_id, listen_count,
-					   RANK() OVER (ORDER BY listen_count DESC) AS rank,
-					   COUNT(*) OVER () AS total_count
-				FROM AlbumCounts
-				ORDER BY listen_count DESC, release_id
-				LIMIT ? OFFSET ?
-			)
-			SELECT r.release_id, rwt.title, rwt.musicbrainz_id, rwt.image, rwt.various_artists, r.listen_count, r.rank, r.total_count
-			FROM RankedAlbums r
-			JOIN releases_with_title rwt ON rwt.id = r.release_id
-			ORDER BY r.rank, r.release_id`
-
-		rows, err = s.db.QueryContext(ctx, query, t1.Unix(), t2.Unix(), opts.Limit, offset)
+			SELECT release_id FROM ArtistReleases
+			UNION
+			SELECT m.release_id FROM album_mappings m
+			JOIN ArtistReleases ar ON ar.release_id = m.primary_release_id
+		)`
+		args = append(args, sql.Named("artist_id", opts.ArtistID))
 	}
-
+	query := `
+		WITH AlbumCounts AS (
+			SELECT t.release_id, COUNT(*) AS listen_count
+			FROM ` + mappedListens(ctx) + ` l
+			JOIN mapped_tracks t ON l.track_id = t.id
+			WHERE l.listened_at BETWEEN ? AND ?` + filter + `
+			GROUP BY t.release_id
+		),
+		RankedAlbums AS (
+			SELECT release_id, listen_count,
+				   RANK() OVER (ORDER BY listen_count DESC) AS rank,
+				   COUNT(*) OVER () AS total_count
+			FROM AlbumCounts
+			ORDER BY listen_count DESC, release_id
+			LIMIT ? OFFSET ?
+		)
+		SELECT r.release_id, rwt.title, rwt.musicbrainz_id, rwt.image, rwt.various_artists, r.listen_count, r.rank, r.total_count,
+		       ` + albumMapping.hiddenStatus(ctx, "r.release_id") + `
+		FROM RankedAlbums r
+		JOIN releases_with_title rwt ON rwt.id = r.release_id
+		ORDER BY r.rank, r.release_id`
+	rows, err := s.db.QueryContext(ctx, query, append(args, opts.Limit, offset)...)
 	if err != nil {
 		return nil, fmt.Errorf("GetTopAlbumsPaginated: %w", err)
 	}
@@ -489,7 +472,7 @@ func (s *Sqlite) GetTopAlbumsPaginated(ctx context.Context, opts db.GetItemsOpts
 		var variousArtists int
 		var item db.RankedItem[*models.Album]
 
-		if err := rows.Scan(&a.ID, &a.Title, &mbzID, &image, &variousArtists, &a.ListenCount, &item.Rank, &totalCount); err != nil {
+		if err := rows.Scan(&a.ID, &a.Title, &mbzID, &image, &variousArtists, &a.ListenCount, &item.Rank, &totalCount, &a.HiddenFromGuests); err != nil {
 			return nil, err
 		}
 
@@ -497,19 +480,18 @@ func (s *Sqlite) GetTopAlbumsPaginated(ctx context.Context, opts db.GetItemsOpts
 		a.Image = catalog.BuildImageList(parseNullableUUID(image))
 		a.VariousArtists = variousArtists == 1
 
-		// Fetch artists for the release (Note: This is still an N+1 query.
-		// If performance allows in the future, consider batching this or using JSON_GROUP_ARRAY in SQL).
-		a.Artists, err = s.artistsForRelease(ctx, a.ID)
-		if err != nil {
-			return nil, err
-		}
-
 		item.Item = &a
 		albums = append(albums, item)
 	}
 
 	if err := rows.Err(); err != nil {
 		return nil, err
+	}
+	for _, album := range albums {
+		album.Item.Artists, err = s.artistsForRelease(ctx, album.Item.ID)
+		if err != nil {
+			return nil, err
+		}
 	}
 
 	return &db.PaginatedResponse[db.RankedItem[*models.Album]]{
@@ -557,7 +539,7 @@ func (s *Sqlite) AlbumsWithoutImages(ctx context.Context, from int32) ([]*models
 	for _, r := range raw {
 		a := r.album
 		a.VariousArtists = r.variousArtists == 1
-		a.Artists, err = s.artistsForRelease(ctx, a.ID)
+		a.Artists, err = s.simpleArtists(ctx, a.ID, "artist_releases", "release_id")
 		if err != nil {
 			return nil, err
 		}
@@ -573,10 +555,8 @@ func (s *Sqlite) MergeAlbums(ctx context.Context, fromId, toId int32, replaceIma
 	}
 	defer tx.Rollback()
 
-	// fetch artists from fromId before moving tracks (for re-association)
-	fromArtists, err := s.artistsForRelease(ctx, fromId)
-	if err != nil {
-		return fmt.Errorf("MergeAlbums: fetch from artists: %w", err)
+	if err := checkMergeMappings(ctx, tx, albumMapping, fromId, toId); err != nil {
+		return err
 	}
 
 	if replaceImage {
@@ -597,14 +577,15 @@ func (s *Sqlite) MergeAlbums(ctx context.Context, fromId, toId int32, replaceIma
 		return fmt.Errorf("MergeAlbums: move tracks: %w", err)
 	}
 
-	for _, artist := range fromArtists {
-		if _, err := tx.ExecContext(ctx,
-			`INSERT OR IGNORE INTO artist_releases (artist_id, release_id, is_primary) VALUES (?,?,0)`,
-			artist.ID, toId); err != nil {
-			return fmt.Errorf("MergeAlbums: associate artist: %w", err)
-		}
+	if _, err := tx.ExecContext(ctx, `
+		INSERT OR IGNORE INTO artist_releases (artist_id, release_id, is_primary)
+		SELECT artist_id, ?, 0 FROM artist_releases WHERE release_id = ?`, toId, fromId); err != nil {
+		return fmt.Errorf("MergeAlbums: associate artist: %w", err)
 	}
 
+	if _, err := tx.ExecContext(ctx, `DELETE FROM releases WHERE id = ? AND id <> ?`, fromId, toId); err != nil {
+		return fmt.Errorf("MergeAlbums: remove source: %w", err)
+	}
 	if err := cleanOrphanedEntries(ctx, tx); err != nil {
 		return fmt.Errorf("MergeAlbums: clean: %w", err)
 	}
@@ -616,7 +597,7 @@ func (s *Sqlite) CountAlbums(ctx context.Context, timeframe db.Timeframe) (int64
 	var count int64
 	err := s.db.QueryRowContext(ctx, `
 		SELECT COUNT(DISTINCT t.release_id)
-		FROM `+mappedListens(ctx)+` l JOIN tracks t ON l.track_id = t.id
+		FROM `+mappedListens(ctx)+` l JOIN mapped_tracks t ON l.track_id = t.id
 		WHERE l.listened_at BETWEEN ? AND ?`,
 		t1.Unix(), t2.Unix()).Scan(&count)
 	return count, err
@@ -627,7 +608,7 @@ func (s *Sqlite) CountNewAlbums(ctx context.Context, timeframe db.Timeframe) (in
 	var count int64
 	err := s.db.QueryRowContext(ctx, `
 		SELECT COUNT(*) FROM (
-			SELECT t.release_id FROM `+mappedListens(ctx)+` l JOIN tracks t ON l.track_id = t.id
+			SELECT t.release_id FROM `+mappedListens(ctx)+` l JOIN mapped_tracks t ON l.track_id = t.id
 			GROUP BY t.release_id
 			HAVING MIN(l.listened_at) BETWEEN ? AND ?
 		)`,

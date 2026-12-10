@@ -45,16 +45,18 @@ func bindRoutes(
 			r.Get("/artist/{id}", handlers.GetArtistHandler(db))                  // done
 			r.Get("/artist/{id}/aliases", handlers.GetArtistAliasesHandler(db))   // done
 			r.Get("/artist/{id}/interest", handlers.GetArtistInterestHandler(db)) // done
+			r.Get("/artist/{id}/mappings", handlers.GetItemMappingsHandler(db, database.ItemArtist))
 
 			r.Get("/album/{id}", handlers.GetAlbumHandler(db))                   // done
 			r.Get("/album/{id}/artists", handlers.GetArtistsForAlbumHandler(db)) // done
 			r.Get("/album/{id}/aliases", handlers.GetAlbumAliasesHandler(db))    // done
 			r.Get("/album/{id}/interest", handlers.GetAlbumInterestHandler(db))  // done
+			r.Get("/album/{id}/mappings", handlers.GetItemMappingsHandler(db, database.ItemAlbum))
 
 			r.Get("/track/{id}", handlers.GetTrackHandler(db))                   // done
 			r.Get("/track/{id}/artists", handlers.GetArtistsForTrackHandler(db)) // done
 			r.Get("/track/{id}/aliases", handlers.GetTrackAliasesHandler(db))    // done
-			r.Get("/track/{id}/mappings", handlers.GetTrackMappingsHandler(db))
+			r.Get("/track/{id}/mappings", handlers.GetItemMappingsHandler(db, database.ItemTrack))
 			r.Get("/track/{id}/interest", handlers.GetTrackInterestHandler(db)) // done
 
 			r.Get("/top/tracks", handlers.GetTopTracksHandler(db))
@@ -94,8 +96,13 @@ func bindRoutes(
 			r.Use(middleware.Authenticate(db, middleware.AuthModeSessionOrAPIKey))
 
 			r.Delete("/artist/{id}", handlers.DeleteArtistHandler(db))
+			r.Get("/artist/{id}/delete-impact", handlers.DeleteImpactHandler(db, database.ItemArtist))
 			r.Delete("/artist/{id}/aliases", handlers.DeleteArtistAliasHandler(db))
 			r.Post("/artist/{id}/merge", handlers.MergeArtistsHandler(db))
+			r.Post("/artist/{id}/mappings", handlers.MapItemHandler(db, database.ItemArtist))
+			r.Post("/artist/{id}/mappings/primary", handlers.CreatePrimaryItemHandler(db, database.ItemArtist))
+			r.Post("/artist/{id}/mappings/preview", handlers.PreviewMappingHandler(db, database.ItemArtist))
+			r.Delete("/artist/{id}/mappings/{source_id}", handlers.UnmapItemHandler(db, database.ItemArtist))
 			r.Post("/artist/{id}/aliases", handlers.CreateArtistAliasHandler(db))
 			r.Patch("/artist/{id}", handlers.UpdateArtistHandler(db))
 			r.Patch("/artist/{id}/visibility", handlers.SetItemHiddenHandler(db, database.ItemArtist))
@@ -103,8 +110,13 @@ func bindRoutes(
 			r.Patch("/artist/{id}/aliases/primary", handlers.SetPrimaryArtistAliasHandler(db))
 
 			r.Delete("/album/{id}", handlers.DeleteAlbumHandler(db))
+			r.Get("/album/{id}/delete-impact", handlers.DeleteImpactHandler(db, database.ItemAlbum))
 			r.Delete("/album/{id}/aliases", handlers.DeleteAlbumAliasHandler(db))
 			r.Post("/album/{id}/merge", handlers.MergeAlbumsHandler(db))
+			r.Post("/album/{id}/mappings", handlers.MapItemHandler(db, database.ItemAlbum))
+			r.Post("/album/{id}/mappings/primary", handlers.CreatePrimaryItemHandler(db, database.ItemAlbum))
+			r.Post("/album/{id}/mappings/preview", handlers.PreviewMappingHandler(db, database.ItemAlbum))
+			r.Delete("/album/{id}/mappings/{source_id}", handlers.UnmapItemHandler(db, database.ItemAlbum))
 			r.Post("/album/{id}/aliases", handlers.CreateAlbumAliasHandler(db))
 			r.Patch("/album/{id}", handlers.UpdateAlbumHandler(db))
 			r.Patch("/album/{id}/visibility", handlers.SetItemHiddenHandler(db, database.ItemAlbum))
@@ -113,12 +125,13 @@ func bindRoutes(
 			r.Patch("/album/{id}/artists/{artist_id}", handlers.SetPrimaryAlbumArtistHandler(db))
 
 			r.Delete("/track/{id}", handlers.DeleteTrackHandler(db))
+			r.Get("/track/{id}/delete-impact", handlers.DeleteImpactHandler(db, database.ItemTrack))
 			r.Delete("/track/{id}/aliases", handlers.DeleteTrackAliasHandler(db))
 			r.Delete("/track/{id}/artists/{artist_id}", handlers.DeleteTrackArtistHandler(db))
 			r.Post("/track/{id}/merge", handlers.MergeTracksHandler(db))
-			r.Post("/track/{id}/mappings", handlers.MapTrackHandler(db))
-			r.Post("/track/{id}/mappings/primary", handlers.CreatePrimaryTrackHandler(db))
-			r.Delete("/track/{id}/mappings/{track_id}", handlers.UnmapTrackHandler(db))
+			r.Post("/track/{id}/mappings", handlers.MapItemHandler(db, database.ItemTrack))
+			r.Post("/track/{id}/mappings/primary", handlers.CreatePrimaryItemHandler(db, database.ItemTrack))
+			r.Delete("/track/{id}/mappings/{source_id}", handlers.UnmapItemHandler(db, database.ItemTrack))
 			r.Post("/track/{id}/aliases", handlers.CreateTrackAliasHandler(db))
 			r.Post("/track/{id}/artists", handlers.AddTrackArtistsHandler(db))
 			r.Patch("/track/{id}", handlers.UpdateTrackHandler(db))

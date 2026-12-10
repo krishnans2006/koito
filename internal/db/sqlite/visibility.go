@@ -21,13 +21,6 @@ func guestFilter(ctx context.Context, predicate string) string {
 	return ""
 }
 
-func mappedTrackID(ctx context.Context) string {
-	if db.GuestVisibility(ctx) {
-		return "CASE WHEN :track_id NOT IN (SELECT track_id FROM guest_hidden_tracks) THEN " + primaryTrackID + " END"
-	}
-	return primaryTrackID
-}
-
 func (s *Sqlite) SetItemHidden(ctx context.Context, item db.ItemType, id int32, hidden bool) error {
 	var items, table, key string
 	switch item {

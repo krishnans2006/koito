@@ -14,6 +14,7 @@ type Artist struct {
 	IsPrimary    bool       `json:"is_primary,omitempty"`
 	AllTimeRank  int64      `json:"all_time_rank"`
 	Hidden       bool       `json:"hidden,omitempty"`
+	ItemStatus
 }
 
 type ImageList struct {
@@ -25,6 +26,7 @@ type ImageList struct {
 }
 
 type SimpleArtist struct {
+	ItemStatus
 	ID   int32  `json:"id"`
 	Name string `json:"name"`
 }

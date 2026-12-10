@@ -3,6 +3,7 @@ package handlers
 import (
 	"fmt"
 	"net/http"
+	"sync/atomic"
 	"time"
 
 	"github.com/gabehf/koito/internal/db"
@@ -31,6 +32,10 @@ type statsStore interface {
 	db.ArtistStore
 }
 
+// Mapping edits and item deletions advance the cache key even if an older
+// request is still running. Deleting an item can also remove its mappings.
+var statsCacheVersion atomic.Uint64
+
 func StatsHandler(store statsStore) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		ctx := r.Context()
@@ -48,7 +53,7 @@ func StatsHandler(store statsStore) http.HandlerFunc {
 
 		l.Debug().Msg("StatsHandler: Fetching statistics")
 
-		cacheKeyString := fmt.Sprintf("stats_%s_%s", r.URL.Query().Encode(), tf.Timezone.String())
+		cacheKeyString := fmt.Sprintf("stats_%d_%s_%s", statsCacheVersion.Load(), r.URL.Query().Encode(), tf.Timezone.String())
 
 		if cacheStats {
 			if value, ok := memkv.Store.Get(cacheKeyString); ok {

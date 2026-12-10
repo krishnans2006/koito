@@ -1,3 +1,4 @@
+import ItemStatusLabels from "./primitives/ItemStatusLabels";
 import { type Album } from "api/api";
 import { Link } from "react-router";
 
@@ -23,7 +24,7 @@ export default function AlbumDisplay({ album, size }: Props) {
           to={`/album/${album.id}`}
           className="hover:text-(--color-fg-secondary)"
         >
-          <h4>{album.title}</h4>
+          <h4>{album.title}<ItemStatusLabels status={album} /></h4>
         </Link>
         <p className="color-fg-secondary">{album.listen_count} plays</p>
       </div>

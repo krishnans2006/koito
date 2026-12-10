@@ -1,4 +1,5 @@
-import type { Ranked } from "api/api";
+import ItemStatusLabels from "../primitives/ItemStatusLabels";
+import type { ItemStatus, Ranked } from "api/api";
 import Image from "../primitives/Image";
 
 type TopItemProps<T> = {
@@ -10,7 +11,7 @@ type TopItemProps<T> = {
 };
 
 export function RewindTopItem<
-  T extends {
+  T extends ItemStatus & {
     id: string | number;
     listen_count: number;
     time_listened: number;
@@ -42,6 +43,7 @@ export function RewindTopItem<
               className={`${titlesizeclass} font-semibold mb-2 mt-2 max-w-100 wrap-normal`}
             >
               {getLabel(top.item)}
+              <ItemStatusLabels status={top.item} />
             </h5>
             <span className="text-(--color-fg-secondary) -mt-2 text-sm">
               {`${top.item.listen_count} plays`}
@@ -55,6 +57,7 @@ export function RewindTopItem<
         {rest.map((e) => (
           <div key={e.item.id} className="text-sm max-w-90 wrap-normal">
             {getLabel(e.item)}
+            <ItemStatusLabels status={e.item} />
             <span className="text-(--color-fg-secondary)">
               {` - ${e.item.listen_count} plays`}
               {includeTime

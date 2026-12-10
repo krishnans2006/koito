@@ -5,7 +5,7 @@ import {
   SearchResultArtistItem,
 } from "../../SearchResultItem";
 import SearchResultSelectorItem from "../../SearchResultSelectorItem";
-import SubHeader from "../../primitives/SubHeader";
+import ArtistLinks from "../../ArtistLinks";
 import CardHeader from "~/components/primitives/CardHeader";
 
 interface Props {
@@ -14,7 +14,11 @@ interface Props {
   selectorMode?: boolean;
 }
 
-export default function SearchResults({ data, onSelect, selectorMode }: Props) {
+export default function SearchResults({
+  data,
+  onSelect,
+  selectorMode,
+}: Props) {
   const [selected, setSelected] = useState(0);
 
   const selectItem = (title: string, id: number) => {
@@ -58,6 +62,7 @@ export default function SearchResults({ data, onSelect, selectorMode }: Props) {
                   id={artist.id}
                   onClick={() => selectItem(artist.name, artist.id)}
                   text={artist.name}
+                  status={artist}
                   img={artist.image.small}
                   active={selected === artist.id}
                 />
@@ -67,6 +72,7 @@ export default function SearchResults({ data, onSelect, selectorMode }: Props) {
                   to={`/artist/${artist.id}`}
                   onClick={() => onSelect(artist.id)}
                   text={artist.name}
+                  status={artist}
                   img={artist.image.small}
                 />
               )
@@ -84,10 +90,11 @@ export default function SearchResults({ data, onSelect, selectorMode }: Props) {
                 id={album.id}
                 onClick={() => selectItem(album.title, album.id)}
                 text={album.title}
+                status={album}
                 subtext={
                   album.is_various_artists
                     ? "Various Artists"
-                    : album.artists[0].name
+                    : album.artists?.length ? <ArtistLinks artists={album.artists.slice(0, 1)} linked={false} /> : undefined
                 }
                 img={album.image.small}
                 active={selected === album.id}
@@ -98,10 +105,11 @@ export default function SearchResults({ data, onSelect, selectorMode }: Props) {
                 to={`/album/${album.id}`}
                 onClick={() => onSelect(album.id)}
                 text={album.title}
+                status={album}
                 subtext={
                   album.is_various_artists
                     ? "Various Artists"
-                    : album.artists[0].name
+                    : album.artists?.length ? <ArtistLinks artists={album.artists.slice(0, 1)} linked={false} /> : undefined
                 }
                 img={album.image.small}
               />
@@ -119,7 +127,8 @@ export default function SearchResults({ data, onSelect, selectorMode }: Props) {
                 id={track.id}
                 onClick={() => selectItem(track.title, track.id)}
                 text={track.title}
-                subtext={track.artists.map((a) => a.name).join(", ")}
+                status={track}
+                subtext={<ArtistLinks artists={track.artists ?? []} linked={false} />}
                 img={track.image.small}
                 active={selected === track.id}
               />
@@ -129,7 +138,8 @@ export default function SearchResults({ data, onSelect, selectorMode }: Props) {
                 to={`/track/${track.id}`}
                 onClick={() => onSelect(track.id)}
                 text={track.title}
-                subtext={track.artists.map((a) => a.name).join(", ")}
+                status={track}
+                subtext={<ArtistLinks artists={track.artists ?? []} linked={false} />}
                 img={track.image.small}
                 imgSize={75}
               />

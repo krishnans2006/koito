@@ -39,6 +39,10 @@ func MergeArtistsHandler(store db.ArtistStore) http.HandlerFunc {
 		l.Debug().Msgf("MergeArtistsHandler: Merging artists from ID %d to ID %d", body.MergeFromID, toId)
 
 		err = store.MergeArtists(r.Context(), body.MergeFromID, toId, body.ReplaceImage)
+		if errors.Is(err, db.ErrItemMappingConflict) {
+			utils.WriteError(w, "remove the artist mappings before merging these artists", http.StatusConflict)
+			return
+		}
 		if err != nil {
 			l.Err(err).Msg("MergeArtistsHandler: Failed to merge artists")
 			utils.WriteError(w, "Failed to merge artists: "+err.Error(), http.StatusInternalServerError)
@@ -80,6 +84,10 @@ func MergeAlbumsHandler(store db.AlbumStore) http.HandlerFunc {
 		l.Debug().Msgf("MergeAlbumsHandler: Merging albums from ID %d to ID %d", body.MergeFromID, toId)
 
 		err = store.MergeAlbums(r.Context(), body.MergeFromID, toId, body.ReplaceImage)
+		if errors.Is(err, db.ErrItemMappingConflict) {
+			utils.WriteError(w, "remove the album mappings before merging these albums", http.StatusConflict)
+			return
+		}
 		if err != nil {
 			l.Err(err).Msg("MergeAlbumsHandler: Failed to merge albums")
 			utils.WriteError(w, "Failed to merge albums: "+err.Error(), http.StatusInternalServerError)
@@ -120,7 +128,7 @@ func MergeTracksHandler(store db.TrackStore) http.HandlerFunc {
 		l.Debug().Msgf("MergeTracksHandler: Merging tracks from ID %d to ID %d", body.MergeFromID, toId)
 
 		err = store.MergeTracks(r.Context(), body.MergeFromID, toId)
-		if errors.Is(err, db.ErrTrackMappingConflict) {
+		if errors.Is(err, db.ErrItemMappingConflict) {
 			utils.WriteError(w, "remove the track mappings before merging these tracks", http.StatusConflict)
 			return
 		}

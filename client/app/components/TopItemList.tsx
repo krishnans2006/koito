@@ -110,6 +110,7 @@ function ItemCard({
               link={`/${type}/${typedItem.id}`}
               size="sm"
               title={isArtist ? typedItem.name : typedItem.title}
+              status={typedItem}
               alt={isArtist ? typedItem.name : typedItem.title}
               meta={meta}
               lazy

@@ -1,6 +1,7 @@
+import ItemStatusLabels from "~/components/primitives/ItemStatusLabels";
 import { Link, useLoaderData, type LoaderFunctionArgs } from "react-router";
 import {
-  getTrackMappings,
+  getMappings,
   mergeTracks,
   type Album,
   type Track,
@@ -18,7 +19,7 @@ export async function clientLoader({ params }: LoaderFunctionArgs) {
   const track: Track = await res.json();
   const [albumResponse, mappings] = await Promise.all([
     fetch(`/apis/web/v1/album/${track.album_id}`),
-    getTrackMappings(track.id),
+    getMappings("track", track.id),
   ]);
   if (!albumResponse.ok) {
     throw new Response("Failed to load album for track", {
@@ -31,8 +32,8 @@ export async function clientLoader({ params }: LoaderFunctionArgs) {
 
 export default function Track() {
   const { track, album, mappings } = useLoaderData<typeof clientLoader>();
-  const mapping = mappings.find((m) => m.track_id === track.id);
-  const primaryID = mapping?.primary_track_id ?? track.id;
+  const primaryID =
+    mappings.find((m) => m.item_id === track.id)?.primary_id ?? track.id;
 
   return (
     <MediaLayout
@@ -41,6 +42,7 @@ export default function Track() {
       img={track.image}
       id={track.id}
       hidden={track.hidden}
+      status={track}
       rank={track.all_time_rank}
       musicbrainzId={track.musicbrainz_id}
       timeListened={track.time_listened}
@@ -48,7 +50,7 @@ export default function Track() {
       firstListen={track.first_listen}
       imgItemId={track.album_id}
       mergeFunc={mergeTracks}
-      trackMappings={mappings}
+      mappings={mappings}
       mergeCleanerFunc={(r, id) => {
         r.albums = [];
         r.artists = [];
@@ -61,14 +63,6 @@ export default function Track() {
       }}
       subContent={
         <>
-          {mapping && (
-            <p>
-              Mapped to{" "}
-              <Link className="hover:underline" to={`/track/${primaryID}`}>
-                {mapping.primary_track_title}
-              </Link>
-            </p>
-          )}
           {track.artists.length > 0 && (
             <p>
               By{" "}
@@ -80,6 +74,7 @@ export default function Track() {
                     : ""}
                   <Link className="hover:underline" to={`/artist/${artist.id}`}>
                     {artist.name}
+                    <ItemStatusLabels status={artist} />
                   </Link>
                 </span>
               ))}
@@ -89,6 +84,7 @@ export default function Track() {
             Appears on{" "}
             <Link className="hover:underline" to={`/album/${track.album_id}`}>
               {album.title}
+              <ItemStatusLabels status={album} />
             </Link>
           </p>
         </>

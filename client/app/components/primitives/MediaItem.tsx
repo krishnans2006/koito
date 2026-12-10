@@ -1,13 +1,15 @@
 import { useState, type ReactNode } from "react";
 import Image from "./Image";
 import { Link } from "react-router";
-import type { ImageList } from "api/api";
+import type { ImageList, ItemStatus } from "api/api";
+import ItemStatusLabels from "./ItemStatusLabels";
 
 interface Props {
   image: ImageList;
   size: "sm" | "md" | "lg";
   link: string;
   title: ReactNode;
+  status: ItemStatus;
   alt: string;
   subtitle?: ReactNode;
   meta?: ReactNode;
@@ -69,6 +71,7 @@ export default function MediaItem({
   image,
   size,
   title,
+  status,
   link,
   subtitle,
   meta,
@@ -94,6 +97,7 @@ export default function MediaItem({
           <div className="line-clamp-2 wrap-anywhere hover:text-(--color-fg-secondary)">
             {title}
           </div>
+          <ItemStatusLabels status={status} />
         </Link>
         {subtitle !== undefined && (
           <div className="text-[12px] sm:text-[14px] wrap-anywhere">

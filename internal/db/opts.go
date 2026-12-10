@@ -8,28 +8,32 @@ import (
 )
 
 type GetAlbumOpts struct {
-	ID            int32
-	MusicBrainzID uuid.UUID
-	ArtistID      int32
-	Title         string
-	Titles        []string
-	Image         uuid.UUID
+	ID             int32
+	ResolveMapping bool
+	MusicBrainzID  uuid.UUID
+	ArtistID       int32
+	Title          string
+	Titles         []string
+	Image          uuid.UUID
 }
 
 type GetArtistOpts struct {
-	ID            int32
-	MusicBrainzID uuid.UUID
-	Name          string
-	Image         uuid.UUID
+	ID             int32
+	ResolveMapping bool
+	MusicBrainzID  uuid.UUID
+	Name           string
+	Image          uuid.UUID
 }
 
 type GetTrackOpts struct {
 	ID             int32
 	ResolveMapping bool
-	MusicBrainzID  uuid.UUID
-	Title          string
-	ReleaseID      int32
-	ArtistIDs      []int32
+	// StatusFromSource uses the original track's labels when showing a mapped play.
+	StatusFromSource bool
+	MusicBrainzID    uuid.UUID
+	Title            string
+	ReleaseID        int32
+	ArtistIDs        []int32
 }
 
 type SaveTrackOpts struct {
@@ -40,11 +44,15 @@ type SaveTrackOpts struct {
 	Duration       int32
 }
 
-type CreatePrimaryTrackOpts struct {
-	Title          string
-	RecordingMbzID uuid.UUID
-	Album          NamedMappingItem
-	Artists        []NamedMappingItem
+type CreatePrimaryItemOpts struct {
+	NamedMappingItem
+	Album   NamedMappingItem   `json:"album"`
+	Artists []NamedMappingItem `json:"artists"`
+}
+
+type PreviewMappingOpts struct {
+	CreatePrimaryItemOpts
+	PrimaryID int32 `json:"primary_id"`
 }
 
 type NamedMappingItem struct {

@@ -65,9 +65,11 @@ async function getTopAlbums(
   return handleJson<PaginatedResponse<Ranked<Album>>>(r);
 }
 
-function search(q: string, originalTracks = false): Promise<SearchResponse> {
+function search(q: string, original?: ItemType): Promise<SearchResponse> {
   const query = new URLSearchParams({ q });
-  if (originalTracks) query.set("original_tracks", "true");
+  if (original) {
+    query.set("original", original);
+  }
   return fetch(`/apis/web/v1/search?${query}`).then(
     (r) => r.json() as Promise<SearchResponse>,
   );
@@ -96,37 +98,62 @@ function mergeTracks(from: number, to: number): Promise<Response> {
     body: JSON.stringify({ merge_from_id: from }),
   });
 }
-function getTrackMappings(trackId: number): Promise<TrackMapping[]> {
-  return apiFetch<TrackMapping[]>(`/apis/web/v1/track/${trackId}/mappings`);
+function getMappings(type: ItemType, id: number): Promise<ItemMapping[]> {
+  return apiFetch<ItemMapping[]>(`/apis/web/v1/${type}/${id}/mappings`);
 }
-function mapTrack(from: number, to: number): Promise<Response> {
-  return fetch(`/apis/web/v1/track/${to}/mappings`, {
+
+function mapItem(type: ItemType, from: number, to: number): Promise<Response> {
+  return fetch(`/apis/web/v1/${type}/${to}/mappings`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ track_id: from }),
+    body: JSON.stringify({ item_id: from }),
   });
 }
-type PrimaryTrackMetadata = {
-  title: string;
-  mbid?: string;
-  album: { name: string; mbid?: string };
-  artists: { name: string; mbid?: string }[];
+type NamedMappingItem = { name: string; mbid?: string };
+
+export type PrimaryItemMetadata = Partial<NamedMappingItem> & {
+  album?: NamedMappingItem;
+  artists?: NamedMappingItem[];
 };
 
-async function createPrimaryTrack(
+export type MappingPreviewRequest = PrimaryItemMetadata & { primary_id?: number };
+
+export type MappingImpact = {
+  track_count: number;
+  listen_count: number;
+  mapped_away: { id: number; title: string; primary_id: number; primary_title: string }[];
+};
+
+export async function previewMapping(
+  type: ItemType,
   sourceId: number,
-  metadata: PrimaryTrackMetadata,
-): Promise<{ id: number }> {
-  const response = await fetch(`/apis/web/v1/track/${sourceId}/mappings/primary`, {
+  request: MappingPreviewRequest,
+  signal: AbortSignal,
+): Promise<MappingImpact> {
+  const response = await fetch(`/apis/web/v1/${type}/${sourceId}/mappings/preview`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(request),
+    signal,
+  });
+  return handleJson<MappingImpact>(response);
+}
+
+async function createPrimaryItem(
+  type: ItemType,
+  sourceId: number,
+  metadata: PrimaryItemMetadata,
+): Promise<{ ids: number[] }> {
+  const response = await fetch(`/apis/web/v1/${type}/${sourceId}/mappings/primary`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(metadata),
   });
-  return handleJson<{ id: number }>(response);
+  return handleJson<{ ids: number[] }>(response);
 }
 
-function unmapTrack(from: number, to: number): Promise<Response> {
-  return fetch(`/apis/web/v1/track/${to}/mappings/${from}`, {
+function unmapItem(type: ItemType, from: number, to: number): Promise<Response> {
+  return fetch(`/apis/web/v1/${type}/${to}/mappings/${from}`, {
     method: "DELETE",
   });
 }
@@ -344,10 +371,10 @@ export {
   search,
   replaceImage,
   mergeTracks,
-  getTrackMappings,
-  mapTrack,
-  createPrimaryTrack,
-  unmapTrack,
+  getMappings,
+  mapItem,
+  createPrimaryItem,
+  unmapItem,
   mergeAlbums,
   mergeArtists,
   imageUrl,
@@ -380,13 +407,22 @@ type ImageList = {
   large: string;
   xl: string;
 };
-type TrackMapping = {
-  track_id: number;
-  track_title: string;
-  primary_track_id: number;
-  primary_track_title: string;
+type ItemType = "artist" | "album" | "track";
+export type ItemStatus = {
+  mapped?: boolean;
+  hidden_from_guests?: boolean;
+  orphaned?: boolean;
+  no_displayed_tracks?: boolean;
 };
-type Track = {
+type ItemMapping = {
+  item_id: number;
+  item_title: string;
+  primary_id: number;
+  primary_title: string;
+  item_status: ItemStatus;
+  primary_status: ItemStatus;
+};
+type Track = ItemStatus & {
   id: number;
   hidden?: boolean;
   title: string;
@@ -399,13 +435,13 @@ type Track = {
   first_listen: number;
   all_time_rank: number;
 };
-type SimpleTrack = {
+type SimpleTrack = ItemStatus & {
   id: number;
   title: string;
   artists: SimpleArtists[];
   image: ImageList;
 };
-type Artist = {
+type Artist = ItemStatus & {
   id: number;
   hidden?: boolean;
   name: string;
@@ -418,7 +454,7 @@ type Artist = {
   is_primary: boolean;
   all_time_rank: number;
 };
-type Album = {
+type Album = ItemStatus & {
   id: number;
   hidden?: boolean;
   title: string;
@@ -466,7 +502,7 @@ type InterestBucket = {
   bucket_end: Date;
   listen_count: number;
 };
-type SimpleArtists = {
+export type SimpleArtists = ItemStatus & {
   name: string;
   id: number;
 };
@@ -530,7 +566,8 @@ export type {
   getActivityArgs,
   getInterestArgs,
   Track,
-  TrackMapping,
+  ItemType,
+  ItemMapping,
   Artist,
   Album,
   Listen,

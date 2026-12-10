@@ -24,21 +24,19 @@ func (s *Sqlite) GetInterest(ctx context.Context, opts db.GetInterestOpts) ([]db
 	case opts.ArtistID != 0:
 		query = `
 			SELECT l.listened_at FROM ` + mappedListens(ctx) + ` l
-			JOIN tracks t ON t.id = l.track_id
-			JOIN artist_tracks at2 ON at2.track_id = t.id
-			WHERE at2.artist_id = ?
+			WHERE l.track_id IN ` + mappedArtistTrackIDs(ctx) + `
 			ORDER BY l.listened_at`
-		arg = opts.ArtistID
+		arg = sql.Named("artist_id", opts.ArtistID)
 	case opts.AlbumID != 0:
 		query = `
 			SELECT l.listened_at FROM ` + mappedListens(ctx) + ` l
-			JOIN tracks t ON t.id = l.track_id
-			WHERE t.release_id = ?
+			JOIN mapped_tracks t ON t.id = l.track_id
+			WHERE t.release_id = ` + albumMapping.boundID(ctx, true) + `
 			ORDER BY l.listened_at`
-		arg = opts.AlbumID
+		arg = sql.Named("release_id", opts.AlbumID)
 	case opts.TrackID != 0:
 		query = `
-			SELECT listened_at FROM ` + mappedListens(ctx) + ` WHERE track_id = ` + mappedTrackID(ctx) + ` ORDER BY listened_at`
+			SELECT listened_at FROM ` + mappedListens(ctx) + ` WHERE track_id = ` + trackMapping.boundID(ctx, true) + ` ORDER BY listened_at`
 		arg = sql.Named("track_id", opts.TrackID)
 	default:
 		return nil, errors.New("GetInterest: artist id, album id, or track id must be provided")

@@ -1,3 +1,4 @@
+import ItemStatusLabels from "./primitives/ItemStatusLabels";
 import { useDeferredValue, useEffect, useState } from "react";
 import { search, type SearchResponse } from "api/api";
 import { useCombobox } from "downshift";
@@ -14,14 +15,14 @@ export default function ComboBox({ onSelection, filterFunction }: Props) {
 
   useEffect(() => {
     if (deferredQuery) {
-      search(deferredQuery).then((r) => {
+      search(deferredQuery, "artist").then((r) => {
         const filtered = filterFunction(r);
         setData([...filtered.artists, ...filtered.albums, ...filtered.tracks]);
       });
     }
   }, [deferredQuery]);
 
-  const { isOpen, getMenuProps, getInputProps, getItemProps, selectedItem } =
+  const { isOpen, getMenuProps, getInputProps, getItemProps } =
     useCombobox({
       items: data,
       itemToString(item) {
@@ -33,7 +34,7 @@ export default function ComboBox({ onSelection, filterFunction }: Props) {
       onSelectedItemChange: ({ selectedItem: newSelectedItem }) => {
         if (newSelectedItem) {
           setQuery(newSelectedItem.name);
-          onSelection(selectedItem);
+          onSelection(newSelectedItem);
         }
       },
     });
@@ -61,6 +62,7 @@ export default function ComboBox({ onSelection, filterFunction }: Props) {
               {...getItemProps({ item, index })}
             >
               {item.title || item.name}
+              <ItemStatusLabels status={item} />
             </li>
           ))}
       </ul>

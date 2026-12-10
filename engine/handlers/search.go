@@ -1,6 +1,7 @@
 package handlers
 
 import (
+	"context"
 	"net/http"
 	"strconv"
 	"strings"
@@ -21,6 +22,7 @@ type searchStore interface {
 	db.ArtistStore
 	db.AlbumStore
 	db.TrackStore
+	GetItemMappings(ctx context.Context, item db.ItemType, id int32) ([]models.ItemMapping, error)
 }
 
 func SearchHandler(store searchStore) http.HandlerFunc {
@@ -28,7 +30,13 @@ func SearchHandler(store searchStore) http.HandlerFunc {
 		ctx := r.Context()
 		l := logger.FromContext(ctx)
 		q := r.URL.Query().Get("q")
-		originalTracks := r.URL.Query().Get("original_tracks") == "true"
+		var original db.ItemType
+		if !db.GuestVisibility(ctx) {
+			original = db.ItemType(r.URL.Query().Get("original"))
+		}
+		originalTracks := original == db.ItemTrack
+		originalArtists := original == db.ItemArtist
+		originalAlbums := original == db.ItemAlbum
 
 		l.Debug().Msgf("SearchHandler: Received search with query: %s", r.URL.Query().Encode())
 
@@ -44,11 +52,29 @@ func SearchHandler(store searchStore) http.HandlerFunc {
 			if err != nil {
 				l.Debug().Msg("No artists found with id")
 			}
-			if artist != nil {
+			if artist != nil && artist.Mapped && !originalArtists {
+				mappings, err := store.GetItemMappings(ctx, db.ItemArtist, artist.ID)
+				if err != nil {
+					l.Err(err).Msg("Failed to resolve artist mappings in search")
+					utils.WriteError(w, "failed to search in database", http.StatusInternalServerError)
+					return
+				}
+				for _, mapping := range mappings {
+					if mapping.ItemID != artist.ID {
+						continue
+					}
+					primary, err := store.GetArtist(ctx, db.GetArtistOpts{ID: mapping.PrimaryID})
+					if err != nil {
+						l.Debug().Err(err).Msg("No artist found for mapping target")
+						continue
+					}
+					artists = append(artists, primary)
+				}
+			} else if artist != nil {
 				artists = append(artists, artist)
 			}
 
-			album, err := store.GetAlbum(ctx, db.GetAlbumOpts{ID: int32(id)})
+			album, err := store.GetAlbum(ctx, db.GetAlbumOpts{ID: int32(id), ResolveMapping: !originalAlbums})
 			if err != nil {
 				l.Debug().Msg("No albums found with id")
 			}
@@ -65,13 +91,13 @@ func SearchHandler(store searchStore) http.HandlerFunc {
 			}
 		} else {
 			var err error
-			artists, err = store.SearchArtists(ctx, q)
+			artists, err = store.SearchArtists(ctx, q, originalArtists)
 			if err != nil {
 				l.Err(err).Msg("Failed to search for artists")
 				utils.WriteError(w, "failed to search in database", http.StatusInternalServerError)
 				return
 			}
-			albums, err = store.SearchAlbums(ctx, q)
+			albums, err = store.SearchAlbums(ctx, q, originalAlbums)
 			if err != nil {
 				l.Err(err).Msg("Failed to search for albums")
 				utils.WriteError(w, "failed to search in database", http.StatusInternalServerError)

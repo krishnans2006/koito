@@ -31,6 +31,7 @@ func DeleteTrackHandler(store db.TrackStore) http.HandlerFunc {
 			return
 		}
 
+		statsCacheVersion.Add(1)
 		l.Debug().Msgf("DeleteTrackHandler: Successfully deleted track with ID %d", trackID)
 		w.WriteHeader(http.StatusNoContent)
 	}

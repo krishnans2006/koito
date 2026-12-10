@@ -1,11 +1,14 @@
+import ItemStatusLabels from "~/components/primitives/ItemStatusLabels";
 import React, { useEffect, useState } from "react";
 import { average } from "color.js";
 import {
-  mapTrack,
+  mapItem,
   setItemHidden,
   type ImageList,
   type SearchResponse,
-  type TrackMapping,
+  type ItemMapping,
+  type ItemStatus,
+  type ItemType,
 } from "api/api";
 import ImageDropHandler from "~/components/ImageDropHandler";
 import {
@@ -45,6 +48,7 @@ interface Props {
   img: ImageList;
   id: number;
   hidden?: boolean;
+  status: ItemStatus;
   rank: number;
   musicbrainzId: string;
   listenCount: number;
@@ -52,7 +56,7 @@ interface Props {
   firstListen: number; // unix
   imgItemId: number;
   mergeFunc: MergeFunc;
-  trackMappings?: TrackMapping[];
+  mappings: ItemMapping[];
   mergeCleanerFunc: MergeSearchCleanerFunc;
   children: React.ReactNode;
   subContent: React.ReactNode;
@@ -68,6 +72,8 @@ export default function MediaLayout(props: Props) {
   const [savingVisibility, setSavingVisibility] = useState(false);
   const [visibilityError, setVisibilityError] = useState("");
   const { user } = useAppContext();
+  const itemType = props.type.toLowerCase() as ItemType;
+  const mappings = props.mappings.filter((mapping) => mapping.item_id === props.id);
   const VisibilityIcon = props.hidden ? Eye : EyeOff;
   const visibilityAction = props.hidden ? "Show to guests" : "Hide from guests";
 
@@ -76,7 +82,7 @@ export default function MediaLayout(props: Props) {
     setVisibilityError("");
     try {
       const response = await setItemHidden(
-        props.type.toLowerCase(),
+        itemType,
         props.id,
         !props.hidden,
       );
@@ -154,14 +160,28 @@ export default function MediaLayout(props: Props) {
                 className={`mt-2 sm:mt-4 mb-1 sm:mb-3 font-semibold ${headersizeclass}`}
               >
                 {props.title}
+                <ItemStatusLabels status={props.status} />
                 <span className="text-xl font-medium text-(--color-fg-secondary) pl-2">
                   {props.rank !== 0 && "#" + props.rank}
                 </span>
               </h5>
             </div>
             <div className="flex flex-col gap-1.5 items-start">
+              {mappings.length > 0 && (
+                <p>
+                  Mapped to{" "}
+                  {mappings.map((mapping, index) => (
+                    <span key={mapping.primary_id}>
+                      {index > 0 && ", "}
+                      <Link className="hover:underline" to={`/${itemType}/${mapping.primary_id}`}>
+                        {mapping.primary_title}
+                        <ItemStatusLabels status={mapping.primary_status} />
+                      </Link>
+                    </span>
+                  ))}
+                </p>
+              )}
               {props.subContent}
-              {user && props.hidden && <p>Hidden from guests</p>}
               {visibilityError && (
                 <p className="error" role="alert">{visibilityError}</p>
               )}
@@ -249,18 +269,16 @@ export default function MediaLayout(props: Props) {
                     className="hover:stroke-(--color-fg-secondary)"
                   />
                 </button>
-                {props.trackMappings && (
-                  <button
-                    title="Map Tracks"
-                    className="hover:cursor-pointer"
-                    onClick={() => setItemAction("map")}
-                  >
-                    <Link2
-                      size={iconSize}
-                      className="hover:stroke-(--color-fg-secondary)"
-                    />
-                  </button>
-                )}
+                <button
+                  title={`Map ${props.type}s`}
+                  className="hover:cursor-pointer"
+                  onClick={() => setItemAction("map")}
+                >
+                  <Link2
+                    size={iconSize}
+                    className="hover:stroke-(--color-fg-secondary)"
+                  />
+                </button>
                 <button
                   type="button"
                   title={visibilityAction}
@@ -301,8 +319,12 @@ export default function MediaLayout(props: Props) {
                   <MergeModal
                     key={`${props.id}-${itemAction}`}
                     currentTitle={props.title}
-                    mergeFunc={itemAction === "map" ? mapTrack : props.mergeFunc}
-                    mappings={itemAction === "map" ? props.trackMappings : undefined}
+                    mergeFunc={
+                      itemAction === "map"
+                        ? (from, to) => mapItem(itemType, from, to)
+                        : props.mergeFunc
+                    }
+                    mappings={itemAction === "map" ? props.mappings : undefined}
                     mergeCleanerFunc={props.mergeCleanerFunc}
                     type={props.type}
                     currentId={props.id}
@@ -314,7 +336,7 @@ export default function MediaLayout(props: Props) {
                   setOpen={setDeleteModalOpen}
                   title={props.title}
                   id={props.id}
-                  type={props.type}
+                  type={itemType}
                 />
               </>
             )}

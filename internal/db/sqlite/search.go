@@ -37,16 +37,40 @@ func sliceTopN[T any](candidates []T, scoreOf func(T) float64, n int) []T {
 	return candidates
 }
 
-func (s *Sqlite) SearchArtists(ctx context.Context, q string) ([]*models.Artist, error) {
+func artistHasSearchableCredits(ctx context.Context, artistID string) string {
+	artistIDs := artistMapping.groupIDs(artistID)
+	return `(
+			EXISTS (
+				SELECT 1 FROM artist_tracks at
+				WHERE at.artist_id IN ` + artistIDs + `
+				AND ` + searchableTrack(ctx, "at.track_id") + `
+				AND (` + trackHasActivity("at.track_id") + ` OR ` + artistMapping.hasSources(artistID) + `)
+			)
+			OR EXISTS (
+				SELECT 1 FROM artist_releases ar
+				WHERE ar.artist_id IN ` + artistIDs + `
+				AND NOT EXISTS (SELECT 1 FROM album_mappings WHERE release_id = ar.release_id)
+				AND ` + albumHasSearchableTracks(ctx, "ar.release_id") + `
+			)
+		)`
+}
+
+func (s *Sqlite) SearchArtists(ctx context.Context, q string, original bool) ([]*models.Artist, error) {
+	var hasCredits string
+	if !original {
+		hasCredits = " AND " + artistHasSearchableCredits(ctx, "a.id")
+	}
 	rows, err := s.db.QueryContext(ctx, `
-		SELECT DISTINCT a.id, awn.name, a.musicbrainz_id, a.image
+		SELECT DISTINCT a.id, awn.name, a.musicbrainz_id, a.image,
+		       `+artistMapping.statusColumns(ctx, "a.id", original)+`
 		FROM artist_aliases aa
-		JOIN artists_with_name awn ON aa.artist_id = awn.id
+		LEFT JOIN artist_mappings m ON NOT ? AND m.artist_id = aa.artist_id
+		JOIN artists_with_name awn ON awn.id = COALESCE(m.primary_artist_id, aa.artist_id)
 		JOIN artists a ON a.id = awn.id
 		WHERE (aa.alias LIKE ? OR aa.alias LIKE ?)`+
-		guestFilter(ctx, "a.id NOT IN (SELECT artist_id FROM hidden_artists)")+`
+		guestFilter(ctx, "aa.artist_id NOT IN (SELECT artist_id FROM guest_hidden_artists)")+hasCredits+`
 		LIMIT 50`,
-		q+"%", "%"+q+"%",
+		original, q+"%", "%"+q+"%",
 	)
 	if err != nil {
 		return nil, fmt.Errorf("SearchArtists: %w", err)
@@ -63,7 +87,7 @@ func (s *Sqlite) SearchArtists(ctx context.Context, q string) ([]*models.Artist,
 	for rows.Next() {
 		var a models.Artist
 		var mbzID, image sql.NullString
-		if err := rows.Scan(&a.ID, &a.Name, &mbzID, &image); err != nil {
+		if err := rows.Scan(&a.ID, &a.Name, &mbzID, &image, &a.Mapped, &a.HiddenFromGuests, &a.Orphaned, &a.NoDisplayedTracks); err != nil {
 			return nil, err
 		}
 		a.MbzID = parseNullableUUID(mbzID)
@@ -86,15 +110,21 @@ func (s *Sqlite) SearchArtists(ctx context.Context, q string) ([]*models.Artist,
 	return out, nil
 }
 
-func (s *Sqlite) SearchAlbums(ctx context.Context, q string) ([]*models.Album, error) {
+func (s *Sqlite) SearchAlbums(ctx context.Context, q string, original bool) ([]*models.Album, error) {
+	var hasTracks string
+	if !original {
+		hasTracks = " AND " + albumHasSearchableTracks(ctx, "r.id")
+	}
 	rows, err := s.db.QueryContext(ctx, `
-		SELECT DISTINCT r.id, r.title, r.musicbrainz_id, r.image, r.various_artists
+		SELECT DISTINCT r.id, r.title, r.musicbrainz_id, r.image, r.various_artists,
+		       `+albumMapping.statusColumns(ctx, "r.id", original)+`
 		FROM release_aliases ra
-		JOIN releases_with_title r ON ra.release_id = r.id
+		LEFT JOIN album_mappings m ON NOT ? AND m.release_id = ra.release_id
+		JOIN releases_with_title r ON r.id = COALESCE(m.primary_release_id, ra.release_id)
 		WHERE (ra.alias LIKE ? OR ra.alias LIKE ?)`+
-		guestFilter(ctx, "r.id NOT IN (SELECT release_id FROM guest_hidden_albums)")+`
+		guestFilter(ctx, "ra.release_id NOT IN (SELECT release_id FROM guest_hidden_albums)")+hasTracks+`
 		LIMIT 50`,
-		q+"%", "%"+q+"%",
+		original, q+"%", "%"+q+"%",
 	)
 	if err != nil {
 		return nil, fmt.Errorf("SearchAlbums: %w", err)
@@ -112,7 +142,7 @@ func (s *Sqlite) SearchAlbums(ctx context.Context, q string) ([]*models.Album, e
 		var a models.Album
 		var mbzID, image sql.NullString
 		var variousArtists int
-		if err := rows.Scan(&a.ID, &a.Title, &mbzID, &image, &variousArtists); err != nil {
+		if err := rows.Scan(&a.ID, &a.Title, &mbzID, &image, &variousArtists, &a.Mapped, &a.HiddenFromGuests, &a.Orphaned, &a.NoDisplayedTracks); err != nil {
 			return nil, err
 		}
 		a.MbzID = parseNullableUUID(mbzID)
@@ -139,4 +169,25 @@ func (s *Sqlite) SearchAlbums(ctx context.Context, q string) ([]*models.Album, e
 		out = append(out, c.album)
 	}
 	return out, nil
+}
+
+// Search uses the primary track's credits and album. Source album credits
+// remain available in the editor, and tracks from mapped albums count here.
+func albumHasSearchableTracks(ctx context.Context, releaseID string) string {
+	return `EXISTS (
+		SELECT 1 FROM tracks t
+		WHERE t.release_id IN ` + albumMapping.groupIDs(releaseID) + `
+		AND ` + searchableTrack(ctx, "t.id") + `
+		AND (` + trackHasActivity("t.id") + ` OR ` + albumMapping.hasSources(releaseID) + `)
+	)`
+}
+
+func searchableTrack(ctx context.Context, trackID string) string {
+	return "NOT EXISTS (SELECT 1 FROM track_mappings WHERE track_id = " + trackID + ")" +
+		guestFilter(ctx, trackMapping.visible(trackID))
+}
+
+func trackHasActivity(trackID string) string {
+	return "(EXISTS (SELECT 1 FROM listens WHERE track_id = " + trackID + ") OR " +
+		trackMapping.hasSources(trackID) + ")"
 }

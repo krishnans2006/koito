@@ -1,12 +1,15 @@
 import { Check } from "lucide-react";
 import Image from "./primitives/Image";
+import ItemStatusLabels from "./primitives/ItemStatusLabels";
+import type { ItemStatus } from "api/api";
 
 interface Props {
   id: number;
   onClick: React.MouseEventHandler<HTMLButtonElement>;
   img: string;
   text: string;
-  subtext?: string;
+  subtext?: React.ReactNode;
+  status: ItemStatus;
   active: boolean;
 }
 
@@ -22,7 +25,10 @@ export default function SearchResultSelectorItem(props: Props) {
       <Image src={props.img} size={75} alt={props.text} />
       <div className="flex justify-between items-center w-full">
         <div className="flex flex-col items-start text-start">
-          {props.text}
+          <span>
+            {props.text}
+            <ItemStatusLabels status={props.status} />
+          </span>
           {props.subtext ? (
             <>
               <br />

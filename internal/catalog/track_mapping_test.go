@@ -43,14 +43,14 @@ func TestTrackMappingPreservesOriginalScrobbles(t *testing.T) {
 	opts.ReleaseTitle = "Love Story"
 	third := submit("Love Story (live version)", 210, first.Add(time.Second))
 
-	require.ErrorIs(t, store.MapTrack(ctx, primary, primary), db.ErrInvalidTrackMapping)
-	require.ErrorIs(t, store.MapTrack(ctx, alternate, 10000), db.ErrNotFound)
-	require.NoError(t, store.MapTrack(ctx, alternate, primary))
-	require.NoError(t, store.MapTrack(ctx, alternate, primary))
-	require.NoError(t, store.MapTrack(ctx, third, primary))
-	require.ErrorIs(t, store.MapTrack(ctx, primary, alternate), db.ErrTrackMappingConflict)
-	require.ErrorIs(t, store.MapTrack(ctx, alternate, third), db.ErrTrackMappingConflict)
-	require.ErrorIs(t, store.MergeTracks(ctx, alternate, primary), db.ErrTrackMappingConflict)
+	require.ErrorIs(t, store.MapItem(ctx, db.ItemTrack, primary, primary), db.ErrInvalidItemMapping)
+	require.ErrorIs(t, store.MapItem(ctx, db.ItemTrack, alternate, 10000), db.ErrNotFound)
+	require.NoError(t, store.MapItem(ctx, db.ItemTrack, alternate, primary))
+	require.NoError(t, store.MapItem(ctx, db.ItemTrack, alternate, primary))
+	require.NoError(t, store.MapItem(ctx, db.ItemTrack, third, primary))
+	require.ErrorIs(t, store.MapItem(ctx, db.ItemTrack, primary, alternate), db.ErrItemMappingConflict)
+	require.ErrorIs(t, store.MapItem(ctx, db.ItemTrack, alternate, third), db.ErrItemMappingConflict)
+	require.ErrorIs(t, store.MergeTracks(ctx, alternate, primary), db.ErrItemMappingConflict)
 
 	// The alternate title still matches its original track after mapping.
 	opts.ReleaseTitle = "Acoustic Sessions"
@@ -95,14 +95,14 @@ func TestTrackMappingPreservesOriginalScrobbles(t *testing.T) {
 	require.Len(t, matches, 1)
 	require.Equal(t, alternate, matches[0].ID)
 
-	mappings, err := store.GetTrackMappings(ctx, alternate)
+	mappings, err := store.GetItemMappings(ctx, db.ItemTrack, alternate)
 	require.NoError(t, err)
 	require.Len(t, mappings, 2)
-	require.Equal(t, primary, mappings[0].PrimaryTrackID)
+	require.Equal(t, primary, mappings[0].PrimaryID)
 
 	// Deleting an acoustic play at a shared timestamp leaves the primary play.
 	require.NoError(t, store.DeleteListen(ctx, alternate, first))
-	require.NoError(t, store.UnmapTrack(ctx, alternate, primary))
+	require.NoError(t, store.UnmapItem(ctx, db.ItemTrack, alternate, primary))
 	listens, err = store.GetListensPaginated(ctx, items)
 	require.NoError(t, err)
 	require.Len(t, listens.Items, 1)
@@ -124,10 +124,10 @@ func TestTrackMappingPreservesOriginalScrobbles(t *testing.T) {
 	opts.ReleaseTitle = "Love Story"
 	radio := submit("Love Story (radio edit)", 160, first.Add(3*time.Second))
 	require.NoError(t, store.MergeTracks(ctx, radio, primary))
-	mappings, err = store.GetTrackMappings(ctx, primary)
+	mappings, err = store.GetItemMappings(ctx, db.ItemTrack, primary)
 	require.NoError(t, err)
 	require.Len(t, mappings, 1)
-	require.Equal(t, third, mappings[0].TrackID)
+	require.Equal(t, third, mappings[0].ItemID)
 }
 
 func TestPrimaryTrackWithSameTitlePreservesMatching(t *testing.T) {
@@ -148,10 +148,12 @@ func TestPrimaryTrackWithSameTitlePreservesMatching(t *testing.T) {
 
 	var sourceID int32
 	require.NoError(t, store.QueryRow(`SELECT track_id FROM listens`).Scan(&sourceID))
-	primaryID, err := store.CreatePrimaryTrack(ctx, sourceID, db.CreatePrimaryTrackOpts{
-		Title: opts.TrackTitle, RecordingMbzID: uuid.New(),
+	primaryIDs, err := store.CreatePrimaryItem(ctx, db.ItemTrack, sourceID, db.CreatePrimaryItemOpts{
+		NamedMappingItem: db.NamedMappingItem{Name: opts.TrackTitle, MBID: uuid.New()},
 	})
 	require.NoError(t, err)
+	require.Len(t, primaryIDs, 1)
+	primaryID := primaryIDs[0]
 
 	opts.Time = opts.Time.Add(time.Second)
 	require.NoError(t, catalog.SubmitListen(ctx, store, opts))
@@ -163,8 +165,108 @@ func TestPrimaryTrackWithSameTitlePreservesMatching(t *testing.T) {
 	require.Equal(t, source.Artists, primary.Artists)
 	require.EqualValues(t, 2, primary.ListenCount)
 
-	require.NoError(t, store.UnmapTrack(ctx, sourceID, primaryID))
+	require.NoError(t, store.UnmapItem(ctx, db.ItemTrack, sourceID, primaryID))
 	source, err = store.GetTrack(ctx, db.GetTrackOpts{ID: sourceID})
 	require.NoError(t, err)
 	require.EqualValues(t, 2, source.ListenCount)
+}
+
+func TestUnmappedPrimaryMetadataDropsOutOfSearch(t *testing.T) {
+	ctx := context.Background()
+	store := newTestDB()
+	t.Cleanup(func() { store.Close(ctx) })
+
+	const title, albumTitle = "A Song", "Source Release"
+	sourceArtist, err := store.SaveArtist(ctx, db.SaveArtistOpts{Name: "Combined Credit"})
+	require.NoError(t, err)
+	album, err := store.SaveAlbum(ctx, db.SaveAlbumOpts{Title: albumTitle, ArtistIDs: []int32{sourceArtist.ID}})
+	require.NoError(t, err)
+	source, err := store.SaveTrack(ctx, db.SaveTrackOpts{Title: title, AlbumID: album.ID, ArtistIDs: []int32{sourceArtist.ID}})
+	require.NoError(t, err)
+	require.NoError(t, store.SaveListen(ctx, db.SaveListenOpts{TrackID: source.ID, UserID: 1}))
+
+	const correctedArtist = "Corrected Credit"
+	for _, separateAlbum := range []bool{false, true} {
+		opts := db.CreatePrimaryItemOpts{
+			NamedMappingItem: db.NamedMappingItem{Name: title}, Artists: []db.NamedMappingItem{{Name: correctedArtist}},
+		}
+		if separateAlbum {
+			opts.Album.Name = "Corrected Release"
+		}
+		primaryIDs, err := store.CreatePrimaryItem(ctx, db.ItemTrack, source.ID, opts)
+		require.NoError(t, err)
+		require.Len(t, primaryIDs, 1)
+		primaryID := primaryIDs[0]
+		reused, err := store.CreatePrimaryItem(ctx, db.ItemTrack, source.ID, opts)
+		require.NoError(t, err)
+		require.Equal(t, primaryIDs, reused)
+		primary, err := store.GetTrack(ctx, db.GetTrackOpts{ID: primaryID})
+		require.NoError(t, err)
+		artistID := primary.Artists[0].ID
+
+		tracks, err := store.SearchTracks(ctx, title, false)
+		require.NoError(t, err)
+		require.Len(t, tracks, 1)
+		require.Equal(t, primaryID, tracks[0].ID)
+		artists, err := store.SearchArtists(ctx, correctedArtist, false)
+		require.NoError(t, err)
+		require.Len(t, artists, 1)
+		require.Equal(t, artistID, artists[0].ID)
+
+		if separateAlbum {
+			albums, err := store.SearchAlbums(ctx, opts.Album.Name, false)
+			require.NoError(t, err)
+			require.Len(t, albums, 1)
+			require.Equal(t, primary.AlbumID, albums[0].ID)
+		} else {
+			// The track credit is sufficient for matching corrected submissions.
+			matched, err := store.GetAlbum(ctx, db.GetAlbumOpts{Title: albumTitle, ArtistID: artistID})
+			require.NoError(t, err)
+			require.Equal(t, album.ID, matched.ID)
+			require.Len(t, matched.Artists, 1)
+			require.Equal(t, sourceArtist.ID, matched.Artists[0].ID)
+		}
+
+		// Editing another track must preserve the primary and its album.
+		unused, err := store.SaveTrack(ctx, db.SaveTrackOpts{Title: "Unused", AlbumID: album.ID, ArtistIDs: []int32{sourceArtist.ID}})
+		require.NoError(t, err)
+		require.NoError(t, store.DeleteTrack(ctx, unused.ID))
+		mapped, err := store.GetTrack(ctx, db.GetTrackOpts{ID: source.ID, ResolveMapping: true})
+		require.NoError(t, err)
+		require.Equal(t, primaryID, mapped.ID)
+		require.EqualValues(t, 1, mapped.ListenCount)
+		require.False(t, mapped.Orphaned)
+
+		require.NoError(t, store.UnmapItem(ctx, db.ItemTrack, source.ID, primaryID))
+		tracks, err = store.SearchTracks(ctx, title, false)
+		require.NoError(t, err)
+		require.Len(t, tracks, 1)
+		require.Equal(t, source.ID, tracks[0].ID)
+		artists, err = store.SearchArtists(ctx, correctedArtist, false)
+		require.NoError(t, err)
+		require.Empty(t, artists)
+		tracks, err = store.SearchTracks(ctx, title, true)
+		require.NoError(t, err)
+		for _, track := range tracks {
+			require.Equal(t, track.ID != source.ID, track.Orphaned)
+		}
+		if separateAlbum {
+			albums, err := store.SearchAlbums(ctx, opts.Album.Name, false)
+			require.NoError(t, err)
+			require.Empty(t, albums)
+			albums, err = store.SearchAlbums(ctx, opts.Album.Name, true)
+			require.NoError(t, err)
+			require.Len(t, albums, 1)
+			require.False(t, albums[0].Orphaned)
+			require.True(t, albums[0].NoDisplayedTracks)
+			require.Len(t, tracks, 3)
+		} else {
+			require.Len(t, tracks, 2)
+		}
+		artists, err = store.SearchArtists(ctx, correctedArtist, true)
+		require.NoError(t, err)
+		require.Len(t, artists, 1)
+		require.False(t, artists[0].Orphaned)
+		require.True(t, artists[0].NoDisplayedTracks)
+	}
 }

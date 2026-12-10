@@ -1,3 +1,4 @@
+import ItemStatusLabels from "../../primitives/ItemStatusLabels";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { type Artist, type SearchResponse } from "api/api";
 import { Trash } from "lucide-react";
@@ -118,6 +119,7 @@ export default function ArtistManager({ type, id }: Props) {
           <div className="flex gap-2">
             <div className="bg p-3 rounded-md flex-grow" key={v.name}>
               {v.name}
+              <ItemStatusLabels status={v} />
             </div>
             <AsyncButton
               loading={loading}
