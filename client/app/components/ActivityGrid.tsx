@@ -1,6 +1,11 @@
 import { useQuery } from "@tanstack/react-query";
-import { ChevronDown, ChevronUp } from "lucide-react";
-import { useState } from "react";
+import {
+  ChevronDown,
+  ChevronLeft,
+  ChevronRight,
+  ChevronUp,
+} from "lucide-react";
+import { useLayoutEffect, useRef, useState } from "react";
 import { apiFetch, type ListenActivityResponse } from "api/api";
 import useWindowWidth from "~/hooks/useWindowWidth";
 import { useAppContext } from "~/providers/AppProvider";
@@ -17,6 +22,9 @@ interface Props {
 const DAY_MS = 86_400_000;
 const CELL_HEIGHT = "h-[9px] sm:h-[10px]";
 const ROW_GAP = "gap-y-0.5 md:gap-y-[3px]";
+const YEAR_BUTTON_WIDTH = 80;
+const ARROW_BUTTON_WIDTH = 28;
+const YEAR_GAP = 4;
 const WEEKDAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
 const dateFormat = new Intl.DateTimeFormat(undefined, { timeZone: "UTC" });
 
@@ -38,6 +46,9 @@ export default function ActivityGrid({
 }: Props) {
   const { firstActivity } = useAppContext();
   const width = useWindowWidth();
+  const mobile = width < 640;
+  const sectionRef = useRef<HTMLElement>(null);
+  const [selectorWidth, setSelectorWidth] = useState(0);
   const [year, setYear] = useState<number | null>(null);
   const [yearPage, setYearPage] = useState(0);
   const [hover, setHover] = useState<{
@@ -45,6 +56,16 @@ export default function ActivityGrid({
     x: number;
     y: number;
   } | null>(null);
+
+  useLayoutEffect(() => {
+    const section = sectionRef.current;
+    if (!mobile || !section) return;
+    const measure = () => setSelectorWidth(section.clientWidth);
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(section);
+    return () => observer.disconnect();
+  }, [mobile]);
 
   const now = new Date();
   const currentYear = now.getFullYear();
@@ -60,18 +81,48 @@ export default function ActivityGrid({
     (_, index) => currentYear - index,
   );
   const yearOptions = [null, ...years];
-  // Six 28px buttons with 4px gaps fit beside the chart at the md breakpoint.
-  const yearRows = width < 768 ? 5 : 6;
-  const yearsPerPage = yearRows - 2;
-  const pageYears = paginateYears && yearOptions.length > yearRows;
-  const lastYearPage = Math.ceil(
-    (yearOptions.length - (yearRows - 1)) / yearsPerPage,
-  );
+  const yearButtonSpace = YEAR_BUTTON_WIDTH + YEAR_GAP;
+  const arrowSpace = ARROW_BUTTON_WIDTH + YEAR_GAP;
+  const yearSlots = mobile
+    ? Math.floor((selectorWidth + YEAR_GAP) / yearButtonSpace)
+    : width < 768
+      ? 5
+      : 6;
+  const firstPageSize = mobile
+    ? Math.max(
+        1,
+        Math.floor((selectorWidth + YEAR_GAP - arrowSpace) / yearButtonSpace),
+      )
+    : yearSlots - 1;
+  const yearsPerPage = mobile
+    ? Math.max(
+        1,
+        Math.floor(
+          (selectorWidth + YEAR_GAP - 2 * arrowSpace) / yearButtonSpace,
+        ),
+      )
+    : yearSlots - 2;
+  const pageYears = (mobile || paginateYears) && yearOptions.length > yearSlots;
+  const lastPageSize = mobile ? firstPageSize : yearsPerPage;
+  const lastYearPage =
+    1 +
+    Math.max(
+      0,
+      Math.ceil(
+        (yearOptions.length - firstPageSize - lastPageSize) / yearsPerPage,
+      ),
+    );
   const currentYearPage = pageYears ? Math.min(yearPage, lastYearPage) : 0;
   const hasNewerYears = currentYearPage > 0;
-  // The first page uses the up arrow's slot for one more year.
-  const firstOption = hasNewerYears ? 1 + currentYearPage * yearsPerPage : 0;
-  const endOption = firstOption + yearsPerPage + (hasNewerYears ? 0 : 1);
+  const firstOption = hasNewerYears
+    ? firstPageSize + (currentYearPage - 1) * yearsPerPage
+    : 0;
+  const pageSize = !hasNewerYears
+    ? firstPageSize
+    : currentYearPage === lastYearPage
+      ? lastPageSize
+      : yearsPerPage;
+  const endOption = firstOption + pageSize;
   const hasOlderYears = pageYears && endOption < yearOptions.length;
   const visibleYears = pageYears
     ? yearOptions.slice(firstOption, endOption)
@@ -130,8 +181,11 @@ export default function ActivityGrid({
     hover && hover.x >= document.documentElement.clientWidth / 2;
 
   return (
-    <section className="flex w-[800px] min-w-0 max-w-full items-start gap-2">
-      <div className="min-w-0 flex-1">
+    <section
+      ref={sectionRef}
+      className="flex w-[800px] min-w-0 max-w-full flex-col gap-2 sm:flex-row sm:items-start"
+    >
+      <div className="min-w-0 sm:flex-1">
         <CardHeader isOffset>Activity</CardHeader>
         <div className="card min-w-0 p-4 sm:p-5">
           <div
@@ -245,16 +299,16 @@ export default function ActivityGrid({
       <div
         role="group"
         aria-label="Activity year"
-        className={`flex shrink-0 flex-col gap-1 ${paginateYears ? "w-20" : ""}`}
+        className={`flex shrink-0 justify-center gap-1 max-sm:gap-[4px] sm:flex-col ${paginateYears ? "sm:w-20" : ""}`}
       >
         {hasNewerYears && (
           <button
             type="button"
             aria-label="Show newer years"
-            className="flex items-center justify-center rounded-(--border-radius) py-1.5 text-(--color-fg-secondary) hover:bg-(--color-bg-tertiary)"
+            className="flex items-center justify-center rounded-(--border-radius) py-1.5 text-(--color-fg-secondary) hover:bg-(--color-bg-tertiary) max-sm:w-[28px]"
             onClick={() => setYearPage(currentYearPage - 1)}
           >
-            <ChevronUp size={16} />
+            {mobile ? <ChevronLeft size={16} /> : <ChevronUp size={16} />}
           </button>
         )}
         {visibleYears.map((option) => (
@@ -262,7 +316,7 @@ export default function ActivityGrid({
             key={option ?? "past-year"}
             type="button"
             aria-pressed={year === option}
-            className={`shrink-0 whitespace-nowrap rounded-(--border-radius) px-3 py-1.5 text-left text-xs ${
+            className={`shrink-0 whitespace-nowrap rounded-(--border-radius) px-3 py-1.5 text-xs max-sm:w-[80px] sm:text-left ${
               year === option
                 ? "bg-(--color-primary) text-(--color-bg)"
                 : "text-(--color-fg-secondary) hover:bg-(--color-bg-tertiary)"
@@ -279,10 +333,10 @@ export default function ActivityGrid({
           <button
             type="button"
             aria-label="Show older years"
-            className="flex items-center justify-center rounded-(--border-radius) py-1.5 text-(--color-fg-secondary) hover:bg-(--color-bg-tertiary)"
+            className="flex items-center justify-center rounded-(--border-radius) py-1.5 text-(--color-fg-secondary) hover:bg-(--color-bg-tertiary) max-sm:w-[28px]"
             onClick={() => setYearPage(currentYearPage + 1)}
           >
-            <ChevronDown size={16} />
+            {mobile ? <ChevronRight size={16} /> : <ChevronDown size={16} />}
           </button>
         )}
       </div>
