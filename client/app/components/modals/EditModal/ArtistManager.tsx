@@ -3,6 +3,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { type Artist, type SearchResponse } from "api/api";
 import { Trash } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
+import { Link } from "react-router";
 import { AsyncButton } from "../../AsyncButton";
 import ComboBox from "~/components/ComboBox";
 import SubHeader from "~/components/primitives/SubHeader";
@@ -10,9 +11,10 @@ import SubHeader from "~/components/primitives/SubHeader";
 interface Props {
   type: string;
   id: number;
+  onClose: () => void;
 }
 
-export default function ArtistManager({ type, id }: Props) {
+export default function ArtistManager({ type, id, onClose }: Props) {
   const [loading, setLoading] = useState(false);
   const [err, setError] = useState<string>();
   const [displayData, setDisplayData] = useState<Artist[]>([]);
@@ -118,7 +120,13 @@ export default function ArtistManager({ type, id }: Props) {
         {displayData.map((v) => (
           <div className="flex gap-2">
             <div className="bg p-3 rounded-md flex-grow" key={v.name}>
-              {v.name}
+              <Link
+                to={`/artist/${v.id}`}
+                className="hover:underline"
+                onClick={onClose}
+              >
+                {v.name}
+              </Link>
               <ItemStatusLabels status={v} />
             </div>
             <AsyncButton
