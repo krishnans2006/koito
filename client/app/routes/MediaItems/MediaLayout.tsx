@@ -32,6 +32,16 @@ import { timeListenedString } from "~/utils/utils";
 import { Link } from "react-router";
 import useWindowWidth from "~/hooks/useWindowWidth";
 
+export function MediaGraphs({ children }: { children: React.ReactNode }) {
+  return (
+    <div className="@container/graphs">
+      <div className="grid grid-cols-1 items-start gap-10 @[1240px]/graphs:grid-cols-[550px_minmax(0,1fr)] @[1240px]/graphs:gap-6 @[1240px]/graphs:[&_.card]:h-[200px]">
+        {children}
+      </div>
+    </div>
+  );
+}
+
 export type MergeFunc = (
   from: number,
   to: number,

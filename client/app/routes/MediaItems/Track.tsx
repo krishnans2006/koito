@@ -7,7 +7,7 @@ import {
   type Track,
 } from "api/api";
 import LastPlayed from "~/components/LastPlayed";
-import MediaLayout from "./MediaLayout";
+import MediaLayout, { MediaGraphs } from "./MediaLayout";
 import ActivityGrid from "~/components/ActivityGrid";
 import InterestGraph from "~/components/InterestGraph";
 
@@ -94,14 +94,14 @@ export default function Track() {
         <div className="min-w-[350px] flex-1">
           <LastPlayed limit={11} trackId={primaryID} showNowPlaying />
         </div>
-        <div className="grid grid-cols-1 items-start gap-10 xl:grid-cols-[550px_minmax(0,1fr)] xl:gap-6">
+        <MediaGraphs>
           <InterestGraph type="track" id={primaryID} />
           <ActivityGrid
             key={track.id}
             trackId={primaryID}
             firstListen={track.listen_count ? track.first_listen : undefined}
           />
-        </div>
+        </MediaGraphs>
       </div>
     </MediaLayout>
   );

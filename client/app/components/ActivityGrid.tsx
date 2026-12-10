@@ -187,12 +187,12 @@ export default function ActivityGrid({
     >
       <div className="min-w-0 sm:flex-1">
         <CardHeader isOffset>Activity</CardHeader>
-        <div className="card min-w-0 p-4 sm:p-5">
+        <div className="card flex min-w-0 flex-col p-4 sm:p-5">
           <div
             role="region"
             aria-label={`Listening activity for ${year ?? "the past year"}`}
             aria-busy={isPending}
-            className="pb-2"
+            className="my-auto pb-2"
           >
             <div className="flex gap-2">
               <div
