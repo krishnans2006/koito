@@ -27,7 +27,9 @@ export default function EditModal({ open, setOpen, type, id }: Props) {
             <SetVariousArtists id={id} />
           </>
         )}
-        {type !== "artist" && <ArtistManager id={id} type={type} />}
+        {type !== "artist" && (
+          <ArtistManager id={id} type={type} onClose={handleClose} />
+        )}
         <UpdateMbzID type={type} id={id} />
       </div>
     </Modal>

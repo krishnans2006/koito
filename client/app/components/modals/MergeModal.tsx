@@ -152,8 +152,25 @@ export default function MergeModal(props: Props) {
         {mergeTarget.id !== 0 ? (
           <div className="flex flex-col items-center">
             <p className="mt-5 mb-5">
-              <strong>{from.title}</strong> will be {isMapping ? "mapped to" : "merged into"}{" "}
-              <strong>{to.title}</strong>
+              <strong>
+                <Link
+                  className="underline"
+                  to={`/${type}/${from.id}`}
+                  onClick={props.onClose}
+                >
+                  {from.title}
+                </Link>
+              </strong>{" "}
+              will be {isMapping ? "mapped to" : "merged into"}{" "}
+              <strong>
+                <Link
+                  className="underline"
+                  to={`/${type}/${to.id}`}
+                  onClick={props.onClose}
+                >
+                  {to.title}
+                </Link>
+              </strong>
             </p>
             {showPreview && (
               <div className="mb-4 self-stretch">
