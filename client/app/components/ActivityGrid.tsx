@@ -5,9 +5,8 @@ import {
   ChevronRight,
   ChevronUp,
 } from "lucide-react";
-import { useLayoutEffect, useRef, useState } from "react";
+import { useLayoutEffect, useRef, useState, type CSSProperties } from "react";
 import { apiFetch, type ListenActivityResponse } from "api/api";
-import useWindowWidth from "~/hooks/useWindowWidth";
 import { useAppContext } from "~/providers/AppProvider";
 import CardHeader from "./primitives/CardHeader";
 
@@ -20,9 +19,10 @@ interface Props {
 }
 
 const DAY_MS = 86_400_000;
-const CELL_HEIGHT = "h-[9px] sm:h-[10px]";
+const CELL_HEIGHT = "h-(--activity-cell-height)";
 const ROW_GAP = "gap-y-0.5 md:gap-y-[3px]";
 const YEAR_BUTTON_WIDTH = 80;
+const YEAR_BUTTON_HEIGHT = 28;
 const ARROW_BUTTON_WIDTH = 28;
 const YEAR_GAP = 4;
 const WEEKDAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
@@ -45,10 +45,10 @@ export default function ActivityGrid({
   paginateYears = false,
 }: Props) {
   const { firstActivity } = useAppContext();
-  const width = useWindowWidth();
-  const mobile = width < 640;
   const sectionRef = useRef<HTMLElement>(null);
-  const [selectorWidth, setSelectorWidth] = useState(0);
+  const [selectorWidth, setSelectorWidth] = useState<number | null>(null);
+  const [chartHeight, setChartHeight] = useState(0);
+  const horizontalYears = selectorWidth !== null;
   const [year, setYear] = useState<number | null>(null);
   const [yearPage, setYearPage] = useState(0);
   const [hover, setHover] = useState<{
@@ -59,13 +59,23 @@ export default function ActivityGrid({
 
   useLayoutEffect(() => {
     const section = sectionRef.current;
-    if (!mobile || !section) return;
-    const measure = () => setSelectorWidth(section.clientWidth);
+    if (!section) return;
+    const chart = section.firstElementChild;
+    const measure = () => {
+      setSelectorWidth(
+        getComputedStyle(section).flexDirection === "column"
+          ? section.clientWidth
+          : null,
+      );
+      if (paginateYears && chart)
+        setChartHeight(chart.getBoundingClientRect().height);
+    };
     measure();
     const observer = new ResizeObserver(measure);
     observer.observe(section);
+    if (paginateYears && chart) observer.observe(chart);
     return () => observer.disconnect();
-  }, [mobile]);
+  }, [paginateYears]);
 
   const now = new Date();
   const currentYear = now.getFullYear();
@@ -83,18 +93,19 @@ export default function ActivityGrid({
   const yearOptions = [null, ...years];
   const yearButtonSpace = YEAR_BUTTON_WIDTH + YEAR_GAP;
   const arrowSpace = ARROW_BUTTON_WIDTH + YEAR_GAP;
-  const yearSlots = mobile
+  const yearSlots = horizontalYears
     ? Math.floor((selectorWidth + YEAR_GAP) / yearButtonSpace)
-    : width < 768
-      ? 5
-      : 6;
-  const firstPageSize = mobile
+    : Math.max(
+        3,
+        Math.floor((chartHeight + YEAR_GAP) / (YEAR_BUTTON_HEIGHT + YEAR_GAP)),
+      );
+  const firstPageSize = horizontalYears
     ? Math.max(
         1,
         Math.floor((selectorWidth + YEAR_GAP - arrowSpace) / yearButtonSpace),
       )
     : yearSlots - 1;
-  const yearsPerPage = mobile
+  const yearsPerPage = horizontalYears
     ? Math.max(
         1,
         Math.floor(
@@ -102,8 +113,9 @@ export default function ActivityGrid({
         ),
       )
     : yearSlots - 2;
-  const pageYears = (mobile || paginateYears) && yearOptions.length > yearSlots;
-  const lastPageSize = mobile ? firstPageSize : yearsPerPage;
+  const pageYears =
+    (horizontalYears || paginateYears) && yearOptions.length > yearSlots;
+  const lastPageSize = horizontalYears ? firstPageSize : yearsPerPage;
   const lastYearPage =
     1 +
     Math.max(
@@ -159,7 +171,7 @@ export default function ActivityGrid({
   const firstDay = (locale.getWeekInfo?.().firstDay ?? 1) % 7;
   const leadingDays = (new Date(start).getUTCDay() - firstDay + 7) % 7;
   const gridStart = start - leadingDays * DAY_MS;
-  const cellCount = Math.ceil((end - gridStart) / (7 * DAY_MS)) * 7;
+  const weekCount = Math.ceil((end - gridStart) / (7 * DAY_MS));
 
   const listenMap = new Map(
     data?.activity?.map(({ start_time, listens }) => [
@@ -183,7 +195,7 @@ export default function ActivityGrid({
   return (
     <section
       ref={sectionRef}
-      className="flex w-[800px] min-w-0 max-w-full flex-col gap-2 sm:flex-row sm:items-start"
+      className="flex w-[800px] min-w-0 max-w-full flex-col gap-2 sm:flex-row sm:items-start @max-[1240px]/graphs:w-[900px] @max-[1240px]/graphs:flex-col @max-[1240px]/graphs:items-stretch"
     >
       <div className="min-w-0 sm:flex-1">
         <CardHeader isOffset>Activity</CardHeader>
@@ -192,21 +204,37 @@ export default function ActivityGrid({
             role="region"
             aria-label={`Listening activity for ${year ?? "the past year"}`}
             aria-busy={isPending}
-            className="my-auto pb-2"
+            className="@container/cells my-auto pb-2"
           >
-            <div className="flex gap-2">
+            <div
+              className="flex justify-center gap-[8px] [--activity-cell-size:9px] [--activity-week-gap:1px] sm:[--activity-cell-size:10px] sm:@max-[1240px]/graphs:[--activity-cell-size:11px] md:[--activity-week-gap:2px]"
+              style={
+                {
+                  "--activity-cell-limit":
+                    "clamp(6px, 2dvh, var(--activity-cell-size))",
+                  // The weekday labels and the gap beside them take 32px.
+                  "--activity-cell-height": `clamp(6px, calc((100cqw - 32px - ${weekCount - 1} * var(--activity-week-gap)) / ${weekCount}), var(--activity-cell-limit))`,
+                } as CSSProperties
+              }
+            >
               <div
                 aria-hidden="true"
-                className={`grid shrink-0 grid-rows-7 text-right text-[10px] leading-none text-(--color-fg-secondary) ${ROW_GAP}`}
+                className={`grid w-[24px] shrink-0 grid-rows-7 text-right text-[10px] leading-none text-(--color-fg-secondary) ${ROW_GAP}`}
               >
                 {WEEKDAYS.map((_, row) => (
-                  <div key={row} className={CELL_HEIGHT}>
+                  <div
+                    key={row}
+                    className={`flex items-center justify-end ${CELL_HEIGHT}`}
+                  >
                     {row % 2 === 0 && WEEKDAYS[(firstDay + row) % 7]}
                   </div>
                 ))}
               </div>
               <div
-                className={`grid min-w-0 flex-1 auto-cols-fr grid-flow-col grid-rows-7 gap-x-px md:gap-x-0.5 ${ROW_GAP}`}
+                className={`grid min-w-0 flex-1 auto-cols-fr grid-flow-col grid-rows-7 gap-x-(--activity-week-gap) ${ROW_GAP}`}
+                style={{
+                  maxWidth: `calc(${weekCount} * var(--activity-cell-limit) + ${weekCount - 1} * var(--activity-week-gap))`,
+                }}
                 onPointerMove={(event) => {
                   const label =
                     event.target instanceof HTMLElement
@@ -220,7 +248,7 @@ export default function ActivityGrid({
                 }}
                 onPointerLeave={() => setHover(null)}
               >
-                {Array.from({ length: cellCount }, (_, index) => {
+                {Array.from({ length: weekCount * 7 }, (_, index) => {
                   const day = gridStart + index * DAY_MS;
                   if (day < start || day >= end || day > today || isError) {
                     return <div key={day} className={CELL_HEIGHT} />;
@@ -299,16 +327,24 @@ export default function ActivityGrid({
       <div
         role="group"
         aria-label="Activity year"
-        className={`flex shrink-0 justify-center gap-1 max-sm:gap-[4px] sm:flex-col ${paginateYears ? "sm:w-20" : ""}`}
+        className={`flex shrink-0 justify-center ${
+          horizontalYears
+            ? "gap-[4px]"
+            : `flex-col gap-1 ${paginateYears ? "w-20" : ""}`
+        }`}
       >
         {hasNewerYears && (
           <button
             type="button"
             aria-label="Show newer years"
-            className="flex items-center justify-center rounded-(--border-radius) py-1.5 text-(--color-fg-secondary) hover:bg-(--color-bg-tertiary) max-sm:w-[28px]"
+            className={`flex items-center justify-center rounded-(--border-radius) py-1.5 text-(--color-fg-secondary) hover:bg-(--color-bg-tertiary) ${horizontalYears ? "w-[28px]" : ""}`}
             onClick={() => setYearPage(currentYearPage - 1)}
           >
-            {mobile ? <ChevronLeft size={16} /> : <ChevronUp size={16} />}
+            {horizontalYears ? (
+              <ChevronLeft size={16} />
+            ) : (
+              <ChevronUp size={16} />
+            )}
           </button>
         )}
         {visibleYears.map((option) => (
@@ -316,7 +352,7 @@ export default function ActivityGrid({
             key={option ?? "past-year"}
             type="button"
             aria-pressed={year === option}
-            className={`shrink-0 whitespace-nowrap rounded-(--border-radius) px-3 py-1.5 text-xs max-sm:w-[80px] sm:text-left ${
+            className={`shrink-0 whitespace-nowrap rounded-(--border-radius) px-3 py-1.5 text-xs ${horizontalYears ? "w-[80px]" : "text-left"} ${
               year === option
                 ? "bg-(--color-primary) text-(--color-bg)"
                 : "text-(--color-fg-secondary) hover:bg-(--color-bg-tertiary)"
@@ -333,10 +369,14 @@ export default function ActivityGrid({
           <button
             type="button"
             aria-label="Show older years"
-            className="flex items-center justify-center rounded-(--border-radius) py-1.5 text-(--color-fg-secondary) hover:bg-(--color-bg-tertiary) max-sm:w-[28px]"
+            className={`flex items-center justify-center rounded-(--border-radius) py-1.5 text-(--color-fg-secondary) hover:bg-(--color-bg-tertiary) ${horizontalYears ? "w-[28px]" : ""}`}
             onClick={() => setYearPage(currentYearPage + 1)}
           >
-            {mobile ? <ChevronRight size={16} /> : <ChevronDown size={16} />}
+            {horizontalYears ? (
+              <ChevronRight size={16} />
+            ) : (
+              <ChevronDown size={16} />
+            )}
           </button>
         )}
       </div>

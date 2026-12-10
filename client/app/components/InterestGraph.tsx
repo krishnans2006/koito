@@ -32,6 +32,7 @@ type ChartPoint =
 const title = "Interest over time";
 const bucketPresets = [8, 16, 24, 32, 48, 64, 80, 96];
 const cardClass = "card h-[185px] sm:h-[200px] px-4 pt-4 pb-3 sm:px-6 sm:pt-5";
+const graphClass = "w-full max-w-[550px] @max-[1240px]/graphs:max-w-[900px]";
 const color = "var(--color-primary)";
 const hour = 60 * 60 * 1000;
 const day = 24 * hour;
@@ -253,7 +254,7 @@ export default function InterestGraph({
   }
 
   return (
-    <div className="w-full max-w-[550px]">
+    <div className={graphClass}>
       <div className="flex items-center justify-between gap-2 pr-2">
         <CardHeader isOffset>{title}</CardHeader>
         <label className="mb-1 flex items-center gap-2 text-xs color-fg-secondary">
@@ -291,7 +292,7 @@ export default function InterestGraph({
 
 export function InterestGraphSkeleton() {
   return (
-    <div className="w-full max-w-[550px]">
+    <div className={graphClass}>
       <CardHeader isOffset>{title}</CardHeader>
       <div className={`${cardClass} grid place-items-center`}>
         <div className="w-full h-3/4 bg rounded-(--border-radius) animate-pulse" />
