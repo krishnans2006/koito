@@ -42,6 +42,7 @@ export default function Rewind(props: Props) {
       </div>
       <RewindTopItem
         title="Top Artist"
+        itemType="artist"
         imageSrc={artistimg?.medium}
         items={props.stats.top_artists}
         getLabel={(a) => a.name}
@@ -50,6 +51,7 @@ export default function Rewind(props: Props) {
 
       <RewindTopItem
         title="Top Album"
+        itemType="album"
         imageSrc={albumimg?.medium}
         items={props.stats.top_albums}
         getLabel={(a) => a.title}
@@ -58,6 +60,7 @@ export default function Rewind(props: Props) {
 
       <RewindTopItem
         title="Top Track"
+        itemType="track"
         imageSrc={trackimg?.medium}
         items={props.stats.top_tracks}
         getLabel={(t) => t.title}
