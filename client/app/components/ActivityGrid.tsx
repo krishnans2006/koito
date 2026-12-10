@@ -34,6 +34,11 @@ export default function ActivityGrid({
 }: Props) {
   const { firstActivity } = useAppContext();
   const [year, setYear] = useState<number | null>(null);
+  const [hover, setHover] = useState<{
+    label: string;
+    x: number;
+    y: number;
+  } | null>(null);
 
   const now = new Date();
   const currentYear = now.getFullYear();
@@ -98,6 +103,9 @@ export default function ActivityGrid({
     target = 20;
   }
 
+  const tooltipOnLeft =
+    hover && hover.x >= document.documentElement.clientWidth / 2;
+
   return (
     <section className="flex w-[800px] min-w-0 max-w-full items-start gap-2">
       <div className="min-w-0 flex-1">
@@ -122,6 +130,18 @@ export default function ActivityGrid({
               </div>
               <div
                 className={`grid min-w-0 flex-1 auto-cols-fr grid-flow-col grid-rows-7 gap-x-px md:gap-x-0.5 ${ROW_GAP}`}
+                onPointerMove={(event) => {
+                  const label =
+                    event.target instanceof HTMLElement
+                      ? event.target.getAttribute("aria-label")
+                      : null;
+                  setHover(
+                    label && event.pointerType !== "touch"
+                      ? { label, x: event.clientX, y: event.clientY }
+                      : null,
+                  );
+                }}
+                onPointerLeave={() => setHover(null)}
               >
                 {Array.from({ length: cellCount }, (_, index) => {
                   const day = gridStart + index * DAY_MS;
@@ -144,7 +164,6 @@ export default function ActivityGrid({
                       key={day}
                       role="img"
                       aria-label={detail}
-                      title={detail}
                       className={`${CELL_HEIGHT} rounded-[2px] ${
                         listens > 0
                           ? "bg-(--color-primary)"
@@ -159,6 +178,19 @@ export default function ActivityGrid({
               </div>
             </div>
           </div>
+          {hover && !isPending && !isError && (
+            <div
+              aria-hidden="true"
+              className="pointer-events-none fixed z-50 w-max max-w-[calc(50vw-10px)] rounded-lg border border-(--color-bg-tertiary) bg-(--color-bg) px-3 py-2 text-center color-fg"
+              style={{
+                left: hover.x + (tooltipOnLeft ? -10 : 10),
+                top: hover.y >= 64 ? hover.y - 8 : hover.y + 8,
+                translate: `${tooltipOnLeft ? "-100%" : "0"} ${hover.y >= 64 ? "-100%" : "0"}`,
+              }}
+            >
+              {hover.label}
+            </div>
+          )}
           {isError && (
             <p className="error text-sm" role="alert">
               {error.message}
@@ -202,7 +234,10 @@ export default function ActivityGrid({
                 ? "bg-(--color-primary) text-(--color-bg)"
                 : "text-(--color-fg-secondary) hover:bg-(--color-bg-tertiary)"
             }`}
-            onClick={() => setYear(option)}
+            onClick={() => {
+              setHover(null);
+              setYear(option);
+            }}
           >
             {option ?? "Past Year"}
           </button>
