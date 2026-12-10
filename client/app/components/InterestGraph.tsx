@@ -1,6 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
 import { apiFetch, type InterestBucket } from "api/api";
-import { useId } from "react";
+import { useId, useState } from "react";
 import {
   Area,
   AreaChart,
@@ -30,6 +30,7 @@ type ChartPoint =
   | { time: number; count: number; label: string; date: number };
 
 const title = "Interest over time";
+const bucketPresets = [8, 16, 24, 32, 48, 64, 80, 96];
 const cardClass = "card h-[185px] sm:h-[200px] px-4 pt-4 pb-3 sm:px-6 sm:pt-5";
 const color = "var(--color-primary)";
 const hour = 60 * 60 * 1000;
@@ -224,11 +225,27 @@ function InterestChart({ data }: { data: InterestBucket[] }) {
   );
 }
 
-export default function InterestGraph({ buckets = 16, type, id }: Props) {
+export default function InterestGraph({
+  buckets: defaultBuckets = 24,
+  type,
+  id,
+}: Props) {
+  const [selectedBuckets, setSelectedBuckets] = useState<number>();
+  const buckets = selectedBuckets ?? defaultBuckets;
   const args = { buckets, type, id };
-  const { isPending, isError, data, error } = useQuery({
+  const { isPending, isError, isPlaceholderData, data, error } = useQuery({
     queryKey: ["interest", args],
     queryFn: () => getInterest(args),
+    placeholderData: (previousData, previousQuery) => {
+      const previousArgs = previousQuery?.queryKey[1];
+      if (
+        typeof previousArgs === "object" &&
+        previousArgs.type === type &&
+        previousArgs.id === id
+      ) {
+        return previousData;
+      }
+    },
   });
 
   if (isPending) {
@@ -237,8 +254,27 @@ export default function InterestGraph({ buckets = 16, type, id }: Props) {
 
   return (
     <div className="w-full max-w-[550px]">
-      <CardHeader isOffset>{title}</CardHeader>
-      <div className={cardClass}>
+      <div className="flex items-center justify-between gap-2 pr-2">
+        <CardHeader isOffset>{title}</CardHeader>
+        <label className="mb-1 flex items-center gap-2 text-xs color-fg-secondary">
+          Detail
+          <select
+            className="rounded border border-(--color-bg-tertiary) px-1.5 py-0.5"
+            value={buckets}
+            onChange={(event) => setSelectedBuckets(Number(event.target.value))}
+          >
+            {!bucketPresets.includes(defaultBuckets) && (
+              <option value={defaultBuckets}>{defaultBuckets}</option>
+            )}
+            {bucketPresets.map((preset) => (
+              <option key={preset} value={preset}>
+                {preset}
+              </option>
+            ))}
+          </select>
+        </label>
+      </div>
+      <div className={cardClass} aria-busy={isPlaceholderData}>
         {!isError && data.some((bucket) => bucket.listen_count > 0) ? (
           <InterestChart data={data} />
         ) : (
