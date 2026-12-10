@@ -79,9 +79,13 @@ export default function Artist() {
               />
             </div>
           </div>
-          <div className="flex flex-wrap gap-10">
+          <div className="grid grid-cols-1 items-start gap-10 xl:grid-cols-[550px_minmax(0,1fr)] xl:gap-6">
             <InterestGraph type="artist" id={primaryID} />
-            <ActivityGrid configurable artistId={primaryID} />
+            <ActivityGrid
+              key={artist.id}
+              artistId={primaryID}
+              firstListen={artist.listen_count ? artist.first_listen : undefined}
+            />
           </div>
         </div>
         <ArtistAlbums

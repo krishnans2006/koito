@@ -96,9 +96,13 @@ export default function Album() {
             />
           </div>
         </div>
-        <div className="flex flex-wrap gap-10">
+        <div className="grid grid-cols-1 items-start gap-10 xl:grid-cols-[550px_minmax(0,1fr)] xl:gap-6">
           <InterestGraph type="album" id={primaryID} />
-          <ActivityGrid configurable albumId={primaryID} />
+          <ActivityGrid
+            key={album.id}
+            albumId={primaryID}
+            firstListen={album.listen_count ? album.first_listen : undefined}
+          />
         </div>
       </div>
     </MediaLayout>

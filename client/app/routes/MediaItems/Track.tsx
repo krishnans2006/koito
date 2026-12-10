@@ -94,9 +94,13 @@ export default function Track() {
         <div className="min-w-[350px] flex-1">
           <LastPlayed limit={11} trackId={primaryID} showNowPlaying />
         </div>
-        <div className="flex flex-wrap gap-10">
+        <div className="grid grid-cols-1 items-start gap-10 xl:grid-cols-[550px_minmax(0,1fr)] xl:gap-6">
           <InterestGraph type="track" id={primaryID} />
-          <ActivityGrid configurable trackId={primaryID} />
+          <ActivityGrid
+            key={track.id}
+            trackId={primaryID}
+            firstListen={track.listen_count ? track.first_listen : undefined}
+          />
         </div>
       </div>
     </MediaLayout>
