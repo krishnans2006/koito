@@ -3,7 +3,7 @@ import { Link, useLoaderData, type LoaderFunctionArgs } from "react-router";
 import TopTracks from "~/components/TopTracks";
 import { getMappings, mergeAlbums, type Album } from "api/api";
 import LastPlayed from "~/components/LastPlayed";
-import MediaLayout from "./MediaLayout";
+import MediaLayout, { MediaGraphs } from "./MediaLayout";
 import ActivityGrid from "~/components/ActivityGrid";
 import { timeListenedString } from "~/utils/utils";
 import InterestGraph from "~/components/InterestGraph";
@@ -96,10 +96,14 @@ export default function Album() {
             />
           </div>
         </div>
-        <div className="flex flex-wrap gap-10">
+        <MediaGraphs>
           <InterestGraph type="album" id={primaryID} />
-          <ActivityGrid configurable albumId={primaryID} />
-        </div>
+          <ActivityGrid
+            key={album.id}
+            albumId={primaryID}
+            firstListen={album.listen_count ? album.first_listen : undefined}
+          />
+        </MediaGraphs>
       </div>
     </MediaLayout>
   );

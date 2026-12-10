@@ -2,7 +2,7 @@ import { useLoaderData, type LoaderFunctionArgs } from "react-router";
 import TopTracks from "~/components/TopTracks";
 import { getMappings, mergeArtists, type Artist } from "api/api";
 import LastPlayed from "~/components/LastPlayed";
-import MediaLayout from "./MediaLayout";
+import MediaLayout, { MediaGraphs } from "./MediaLayout";
 import ArtistAlbums from "~/components/ArtistAlbums";
 import ActivityGrid from "~/components/ActivityGrid";
 import { timeListenedString } from "~/utils/utils";
@@ -79,10 +79,14 @@ export default function Artist() {
               />
             </div>
           </div>
-          <div className="flex flex-wrap gap-10">
+          <MediaGraphs>
             <InterestGraph type="artist" id={primaryID} />
-            <ActivityGrid configurable artistId={primaryID} />
-          </div>
+            <ActivityGrid
+              key={artist.id}
+              artistId={primaryID}
+              firstListen={artist.listen_count ? artist.first_listen : undefined}
+            />
+          </MediaGraphs>
         </div>
         <ArtistAlbums
           artistId={primaryID}
