@@ -498,8 +498,8 @@ type ListenActivityResponse = {
   streak: number;
 };
 type InterestBucket = {
-  bucket_start: Date;
-  bucket_end: Date;
+  bucket_start: string;
+  bucket_end: string;
   listen_count: number;
 };
 export type SimpleArtists = ItemStatus & {
