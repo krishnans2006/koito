@@ -10,11 +10,10 @@ import (
 	"github.com/gabehf/koito/internal/db"
 )
 
-// GetInterest computes N evenly-spaced listen-count buckets spanning the entity's
-// entire listen history. The PG implementation used generate_series + EXTRACT(EPOCH);
-// here we fetch all timestamps in Go and do the bucketing in memory.
+// GetInterest computes evenly spaced listen counts from the first listen to the
+// current second, or the latest listen if it is later.
 func (s *Sqlite) GetInterest(ctx context.Context, opts db.GetInterestOpts) ([]db.InterestBucket, error) {
-	if opts.Buckets == 0 {
+	if opts.Buckets <= 0 {
 		return nil, errors.New("GetInterest: bucket count must be provided")
 	}
 
@@ -60,49 +59,42 @@ func (s *Sqlite) GetInterest(ctx context.Context, opts db.GetInterestOpts) ([]db
 		return nil, err
 	}
 
+	return bucketListens(timestamps, opts.Buckets, time.Now().Unix()), nil
+}
+
+func bucketListens(timestamps []int64, bucketCount int, now int64) []db.InterestBucket {
 	if len(timestamps) == 0 {
-		// return empty buckets spanning now to now
-		now := time.Now().Unix()
-		buckets := make([]db.InterestBucket, opts.Buckets)
+		today := time.Unix(now, 0).UTC()
+		buckets := make([]db.InterestBucket, bucketCount)
 		for i := range buckets {
 			buckets[i] = db.InterestBucket{
-				BucketStart: time.Unix(now, 0).UTC(),
-				BucketEnd:   time.Unix(now, 0).UTC(),
-				ListenCount: 0,
+				BucketStart: today,
+				BucketEnd:   today,
 			}
 		}
-		return buckets, nil
+		return buckets
 	}
 
 	start := timestamps[0]
-	end := time.Now().Unix()
-	totalSeconds := end - start
-	n := int64(opts.Buckets)
-
-	// bucket duration in seconds (may be 0 if all listens at the same instant)
-	bucketSize := totalSeconds / n
-	if bucketSize == 0 {
-		bucketSize = 1
-	}
-
-	counts := make([]int64, opts.Buckets)
-	for _, ts := range timestamps {
-		idx := (ts - start) * n / (totalSeconds + 1)
-		if idx >= n {
-			idx = n - 1
-		}
-		counts[idx]++
-	}
-
-	buckets := make([]db.InterestBucket, opts.Buckets)
+	end := max(now, timestamps[len(timestamps)-1]) + 1
+	duration := end - start
+	n := min(int64(bucketCount), duration)
+	buckets := make([]db.InterestBucket, n)
+	listenIndex, bucketStart := 0, start
 	for i := range buckets {
-		bucketStart := start + int64(i)*bucketSize
-		bucketEnd := bucketStart + bucketSize
+		// Round the exclusive boundary up to the next whole second so the
+		// ranges match how integer timestamps are assigned to equal intervals.
+		bucketEnd := start + ((int64(i)+1)*duration+n-1)/n
+		firstListenIndex := listenIndex
+		for listenIndex < len(timestamps) && timestamps[listenIndex] < bucketEnd {
+			listenIndex++
+		}
 		buckets[i] = db.InterestBucket{
 			BucketStart: time.Unix(bucketStart, 0).UTC(),
 			BucketEnd:   time.Unix(bucketEnd, 0).UTC(),
-			ListenCount: counts[i],
+			ListenCount: int64(listenIndex - firstListenIndex),
 		}
+		bucketStart = bucketEnd
 	}
-	return buckets, nil
+	return buckets
 }
