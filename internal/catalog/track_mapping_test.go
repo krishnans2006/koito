@@ -257,7 +257,8 @@ func TestUnmappedPrimaryMetadataDropsOutOfSearch(t *testing.T) {
 			albums, err = store.SearchAlbums(ctx, opts.Album.Name, true)
 			require.NoError(t, err)
 			require.Len(t, albums, 1)
-			require.True(t, albums[0].Orphaned)
+			require.False(t, albums[0].Orphaned)
+			require.True(t, albums[0].NoDisplayedTracks)
 			require.Len(t, tracks, 3)
 		} else {
 			require.Len(t, tracks, 2)
@@ -265,6 +266,7 @@ func TestUnmappedPrimaryMetadataDropsOutOfSearch(t *testing.T) {
 		artists, err = store.SearchArtists(ctx, correctedArtist, true)
 		require.NoError(t, err)
 		require.Len(t, artists, 1)
-		require.True(t, artists[0].Orphaned)
+		require.False(t, artists[0].Orphaned)
+		require.True(t, artists[0].NoDisplayedTracks)
 	}
 }

@@ -59,7 +59,7 @@ func (s *Sqlite) getAlbumByID(ctx context.Context, id int32, resolveMapping bool
 		       EXISTS (SELECT 1 FROM hidden_albums h WHERE h.release_id = r.id),
 		       `+albumMapping.statusColumns(ctx, "r.id", true)+`
 		FROM releases_with_title r WHERE id = `+albumMapping.boundID(ctx, resolveMapping), sql.Named("release_id", id)).
-		Scan(&ret.ID, &mbzID, &image, &imageSrc, &variousArtists, &ret.Title, &ret.Hidden, &ret.Mapped, &ret.HiddenFromGuests, &ret.Orphaned)
+		Scan(&ret.ID, &mbzID, &image, &imageSrc, &variousArtists, &ret.Title, &ret.Hidden, &ret.Mapped, &ret.HiddenFromGuests, &ret.Orphaned, &ret.NoDisplayedTracks)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, fmt.Errorf("getAlbumByID: %w", db.ErrNotFound)
 	}

@@ -17,6 +17,7 @@ import { Link, useNavigate } from "react-router";
 import SubHeader from "../primitives/SubHeader";
 import { AsyncButton } from "../AsyncButton";
 import CreatePrimaryItemForm from "./CreatePrimaryItemForm";
+import MappingImpactSummary, { useMappingPreview } from "./MappingImpactSummary";
 
 interface Props {
   onClose: () => void;
@@ -57,6 +58,8 @@ export default function MergeModal(props: Props) {
   const current = { id: props.currentId, title: props.currentTitle };
   const from = mergeOrderReversed ? current : mergeTarget;
   const to = mergeOrderReversed ? mergeTarget : current;
+  const showPreview = isMapping && type !== "track" && mergeTarget.id !== 0 && !creatingPrimary;
+  const preview = useMappingPreview(type, from.id, showPreview ? { primary_id: to.id } : undefined);
 
   const runAction = async (
     request: () => Promise<Response>,
@@ -115,6 +118,7 @@ export default function MergeModal(props: Props) {
           sourceId={props.currentId}
           title={props.currentTitle}
           onCancel={() => setCreatingPrimary(false)}
+          onClose={props.onClose}
         />
       </Modal>
     );
@@ -151,11 +155,17 @@ export default function MergeModal(props: Props) {
               <strong>{from.title}</strong> will be {isMapping ? "mapped to" : "merged into"}{" "}
               <strong>{to.title}</strong>
             </p>
+            {showPreview && (
+              <div className="mb-4 self-stretch">
+                <MappingImpactSummary preview={preview} onClose={props.onClose} />
+              </div>
+            )}
             <AsyncButton
               onClick={() =>
                 runAction(() => props.mergeFunc(from.id, to.id, replaceImage), to.id)
               }
               loading={loading}
+              disabled={showPreview && preview.isFetching}
             >
               {isMapping ? `Map ${props.type}s` : "Merge Items"}
             </AsyncButton>

@@ -131,7 +131,7 @@ func (s *Sqlite) simpleArtists(ctx context.Context, id int32, table, key string)
 	var artists []models.SimpleArtist
 	for rows.Next() {
 		var a models.SimpleArtist
-		if err := rows.Scan(&a.ID, &a.Name, &a.Mapped, &a.HiddenFromGuests, &a.Orphaned); err != nil {
+		if err := rows.Scan(&a.ID, &a.Name, &a.Mapped, &a.HiddenFromGuests, &a.Orphaned, &a.NoDisplayedTracks); err != nil {
 			return nil, err
 		}
 		artists = append(artists, a)

@@ -53,7 +53,7 @@ func (s *Sqlite) GetArtist(ctx context.Context, opts db.GetArtistOpts) (*models.
 		WHERE a.id = `+artistMapping.boundID(ctx, opts.ResolveMapping)+`
 		GROUP BY a.id`,
 		sql.Named("artist_id", opts.ID),
-	).Scan(&opts.ID, &mbzID, &image, &imageSrc, &name, &aliasesConcat, &artist.Hidden, &artist.Mapped, &artist.HiddenFromGuests, &artist.Orphaned)
+	).Scan(&opts.ID, &mbzID, &image, &imageSrc, &name, &aliasesConcat, &artist.Hidden, &artist.Mapped, &artist.HiddenFromGuests, &artist.Orphaned, &artist.NoDisplayedTracks)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, fmt.Errorf("GetArtist: %w", db.ErrNotFound)
 	}
@@ -362,7 +362,7 @@ func (s *Sqlite) getArtistCredits(ctx context.Context, id int32, item mappingTab
 		var a models.Artist
 		var mbzID, image sql.NullString
 		var isPrimary int
-		if err := rows.Scan(&a.ID, &a.Name, &mbzID, &image, &isPrimary, &a.Mapped, &a.HiddenFromGuests, &a.Orphaned); err != nil {
+		if err := rows.Scan(&a.ID, &a.Name, &mbzID, &image, &isPrimary, &a.Mapped, &a.HiddenFromGuests, &a.Orphaned, &a.NoDisplayedTracks); err != nil {
 			return nil, err
 		}
 		a.MbzID = parseNullableUUID(mbzID)

@@ -60,7 +60,7 @@ func (s *Sqlite) getTrackByID(ctx context.Context, opts db.GetTrackOpts) (*model
 		LEFT JOIN track_mappings m ON m.track_id = t.id
 		WHERE t.id = `+trackMapping.boundID(ctx, opts.ResolveMapping)+`
 		LIMIT 1`, sql.Named("track_id", opts.ID)).
-		Scan(&track.ID, &mbzID, &track.Duration, &track.AlbumID, &track.Title, &image, &primaryID, &track.Hidden, &track.Mapped, &track.HiddenFromGuests, &track.Orphaned)
+		Scan(&track.ID, &mbzID, &track.Duration, &track.AlbumID, &track.Title, &image, &primaryID, &track.Hidden, &track.Mapped, &track.HiddenFromGuests, &track.Orphaned, &track.NoDisplayedTracks)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, fmt.Errorf("getTrackByID: %w", db.ErrNotFound)
 	}
@@ -643,7 +643,7 @@ func (s *Sqlite) SearchTracks(ctx context.Context, q string, original bool) ([]*
 	for rows.Next() {
 		var t models.Track
 		var mbzID, image sql.NullString
-		if err := rows.Scan(&t.ID, &t.Title, &mbzID, &t.AlbumID, &image, &t.Mapped, &t.HiddenFromGuests, &t.Orphaned); err != nil {
+		if err := rows.Scan(&t.ID, &t.Title, &mbzID, &t.AlbumID, &image, &t.Mapped, &t.HiddenFromGuests, &t.Orphaned, &t.NoDisplayedTracks); err != nil {
 			return nil, err
 		}
 		t.MbzID = parseNullableUUID(mbzID)

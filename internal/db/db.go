@@ -69,6 +69,7 @@ type TrackStore interface {
 
 type ItemMappingStore interface {
 	CreatePrimaryItem(ctx context.Context, item ItemType, sourceID int32, opts CreatePrimaryItemOpts) ([]int32, error)
+	PreviewMapping(ctx context.Context, item ItemType, sourceID int32, opts PreviewMappingOpts) (*models.MappingImpact, error)
 	MapItem(ctx context.Context, item ItemType, fromID, toID int32) error
 	UnmapItem(ctx context.Context, item ItemType, fromID, toID int32) error
 	GetItemMappings(ctx context.Context, item ItemType, id int32) ([]models.ItemMapping, error)
@@ -130,4 +131,5 @@ type DB interface {
 	Ping(ctx context.Context) error
 	Close(ctx context.Context)
 	PurgeAllData(ctx context.Context) error
+	CountListensRemovedByDelete(ctx context.Context, item ItemType, id int32) (int64, error)
 }

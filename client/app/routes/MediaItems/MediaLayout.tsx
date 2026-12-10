@@ -336,7 +336,7 @@ export default function MediaLayout(props: Props) {
                   setOpen={setDeleteModalOpen}
                   title={props.title}
                   id={props.id}
-                  type={props.type}
+                  type={itemType}
                 />
               </>
             )}

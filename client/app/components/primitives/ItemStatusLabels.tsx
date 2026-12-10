@@ -11,6 +11,7 @@ export default function ItemStatusLabels({ status }: { status?: ItemStatus }) {
         <span className={labelClass} title="Hidden from guests">Hidden</span>
       )}
       {status.orphaned && <span className={labelClass}>Orphaned</span>}
+      {status.no_displayed_tracks && <span className={labelClass}>No displayed tracks</span>}
     </>
   );
 }

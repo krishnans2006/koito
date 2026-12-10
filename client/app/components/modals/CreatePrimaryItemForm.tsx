@@ -1,5 +1,6 @@
-import { useState, type FormEvent } from "react";
-import { createPrimaryItem, type ItemType } from "api/api";
+import { useEffect, useState, type FormEvent } from "react";
+import { createPrimaryItem, type ItemType, type PrimaryItemMetadata } from "api/api";
+import MappingImpactSummary, { useMappingPreview } from "./MappingImpactSummary";
 
 const inputClass = "fg bg rounded p-2 w-full";
 
@@ -8,34 +9,49 @@ export default function CreatePrimaryItemForm({
   sourceId,
   title,
   onCancel,
+  onClose,
 }: {
   type: ItemType;
   sourceId: number;
   title: string;
   onCancel: () => void;
+  onClose: () => void;
 }) {
   const [artistFields, setArtistFields] = useState(1);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string>();
+  const [metadata, setMetadata] = useState<PrimaryItemMetadata>();
+  const [previewMetadata, setPreviewMetadata] = useState<PrimaryItemMetadata>();
+  const preview = useMappingPreview(type, sourceId, previewMetadata);
+  const previewPending = metadata !== previewMetadata;
 
-  async function submit(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    setError(undefined);
-    setSaving(true);
-    const data = new FormData(event.currentTarget);
+  useEffect(() => {
+    const timer = setTimeout(() => setPreviewMetadata(metadata), 250);
+    return () => clearTimeout(timer);
+  }, [metadata]);
+
+  function readMetadata(form: HTMLFormElement): PrimaryItemMetadata {
+    const data = new FormData(form);
     const field = (name: string) => String(data.get(name) ?? "").trim();
     const artists = Array.from({ length: artistFields }, (_, i) => ({
       name: field(`artist-${i}`),
       mbid: field(`artist-mbid-${i}`) || undefined,
     })).filter(({ name, mbid }) => name || mbid);
+    return {
+      name: field("name") || undefined,
+      mbid: field("mbid") || undefined,
+      album: type === "track" ? { name: field("album"), mbid: field("album-mbid") || undefined } : undefined,
+      artists: type === "album" ? undefined : artists,
+    };
+  }
 
+  async function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (previewPending || preview.isFetching) return;
+    setError(undefined);
+    setSaving(true);
     try {
-      const { ids } = await createPrimaryItem(type, sourceId, {
-        name: field("name") || undefined,
-        mbid: field("mbid") || undefined,
-        album: type === "track" ? { name: field("album"), mbid: field("album-mbid") || undefined } : undefined,
-        artists: type === "album" ? undefined : artists,
-      });
+      const { ids } = await createPrimaryItem(type, sourceId, readMetadata(event.currentTarget));
       if (type === "artist") {
         window.location.reload();
       } else {
@@ -48,7 +64,15 @@ export default function CreatePrimaryItemForm({
   }
 
   return (
-    <form onSubmit={submit} className="flex flex-col gap-3">
+    <form
+      onSubmit={submit}
+      onChange={(event) => {
+        if (type === "track") return;
+        const values = readMetadata(event.currentTarget);
+        setMetadata(values.name || values.mbid || values.artists?.length ? values : undefined);
+      }}
+      className="flex flex-col gap-3"
+    >
       {type !== "artist" && (
         <>
           <label>
@@ -103,8 +127,11 @@ export default function CreatePrimaryItemForm({
           </button>
         </fieldset>
       )}
+      {previewPending
+        ? <p role="status">Checking mapping impact…</p>
+        : <MappingImpactSummary preview={preview} onClose={onClose} />}
       <div className="flex items-center gap-3">
-        <button type="submit" className="large-button" disabled={saving}>
+        <button type="submit" className="large-button" disabled={saving || previewPending || preview.isFetching}>
           {saving ? "Saving…" : "Create and map"}
         </button>
         <button type="button" className="underline" disabled={saving} onClick={onCancel}>

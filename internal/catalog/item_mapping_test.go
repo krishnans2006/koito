@@ -193,3 +193,139 @@ func TestMappingPrimariesWithoutTracks(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, []models.SimpleArtist{{ID: primaryArtist, Name: "Primary Artist"}}, displayed.Artists)
 }
+
+func TestMappingImpactFollowsPrimaryTracks(t *testing.T) {
+	ctx := context.Background()
+	store := newTestDB()
+	t.Cleanup(func() { store.Close(ctx) })
+	saveAlbum := func(name string) (*models.Artist, *models.Album) {
+		t.Helper()
+		artist, err := store.SaveArtist(ctx, db.SaveArtistOpts{Name: name})
+		require.NoError(t, err)
+		album, err := store.SaveAlbum(ctx, db.SaveAlbumOpts{Title: name, ArtistIDs: []int32{artist.ID}})
+		require.NoError(t, err)
+		return artist, album
+	}
+	saveTrack := func(name string, artist *models.Artist, album *models.Album) *models.Track {
+		t.Helper()
+		track, err := store.SaveTrack(ctx, db.SaveTrackOpts{Title: name, AlbumID: album.ID, ArtistIDs: []int32{artist.ID}})
+		require.NoError(t, err)
+		require.NoError(t, store.SaveListen(ctx, db.SaveListenOpts{TrackID: track.ID, UserID: 1}))
+		return track
+	}
+
+	sourceArtist, sourceAlbum := saveAlbum("Source")
+	targetArtist, targetAlbum := saveAlbum("Target")
+	otherArtist, otherAlbum := saveAlbum("Other")
+	kept := saveTrack("Primary on source", sourceArtist, sourceAlbum)
+	away := saveTrack("Mapped elsewhere", sourceArtist, sourceAlbum)
+	alreadyThere := saveTrack("Already at target", sourceArtist, sourceAlbum)
+	other := saveTrack("Primary elsewhere", otherArtist, otherAlbum)
+	incoming := saveTrack("Mapped into source", otherArtist, otherAlbum)
+	target := saveTrack("Primary at target", targetArtist, targetAlbum)
+	require.NoError(t, store.MapItem(ctx, db.ItemTrack, away.ID, other.ID))
+	require.NoError(t, store.MapItem(ctx, db.ItemTrack, alreadyThere.ID, target.ID))
+	require.NoError(t, store.MapItem(ctx, db.ItemTrack, incoming.ID, kept.ID))
+	newAlbum := db.PreviewMappingOpts{CreatePrimaryItemOpts: db.CreatePrimaryItemOpts{
+		NamedMappingItem: db.NamedMappingItem{Name: "New Album"},
+	}}
+	newAlbumImpact, err := store.PreviewMapping(ctx, db.ItemAlbum, sourceAlbum.ID, newAlbum)
+	require.NoError(t, err)
+	require.EqualValues(t, 2, newAlbumImpact.ListenCount)
+	require.Len(t, newAlbumImpact.MappedAway, 2)
+	_, err = store.GetAlbum(ctx, db.GetAlbumOpts{ArtistID: sourceArtist.ID, Title: newAlbum.Name})
+	require.ErrorIs(t, err, db.ErrNotFound)
+
+	for _, mapping := range []struct {
+		kind db.ItemType
+		from int32
+		to   int32
+	}{
+		{db.ItemAlbum, sourceAlbum.ID, targetAlbum.ID},
+		{db.ItemArtist, sourceArtist.ID, targetArtist.ID},
+	} {
+		opts := db.PreviewMappingOpts{PrimaryID: mapping.to}
+		impact, err := store.PreviewMapping(ctx, mapping.kind, mapping.from, opts)
+		require.NoError(t, err)
+		require.EqualValues(t, 1, impact.TrackCount)
+		require.EqualValues(t, 2, impact.ListenCount)
+		require.Equal(t, []models.MappedAwayTrack{{ID: away.ID, Title: away.Title, PrimaryID: other.ID, PrimaryTitle: other.Title}}, impact.MappedAway)
+		mappings, err := store.GetItemMappings(ctx, mapping.kind, mapping.from)
+		require.NoError(t, err)
+		require.Empty(t, mappings)
+
+		require.NoError(t, store.MapItem(ctx, mapping.kind, mapping.from, mapping.to))
+		impact, err = store.PreviewMapping(ctx, mapping.kind, mapping.from, opts)
+		require.NoError(t, err)
+		require.Zero(t, impact.TrackCount)
+		require.Zero(t, impact.ListenCount)
+	}
+
+	// The creation form uses existing metadata matches and can add a new credit.
+	opts := db.PreviewMappingOpts{CreatePrimaryItemOpts: db.CreatePrimaryItemOpts{
+		Artists: []db.NamedMappingItem{{Name: targetArtist.Name}},
+	}}
+	impact, err := store.PreviewMapping(ctx, db.ItemArtist, sourceArtist.ID, opts)
+	require.NoError(t, err)
+	require.Zero(t, impact.TrackCount)
+	opts.Artists = append(opts.Artists, db.NamedMappingItem{Name: "New Credit"})
+	impact, err = store.PreviewMapping(ctx, db.ItemArtist, sourceArtist.ID, opts)
+	require.NoError(t, err)
+	require.EqualValues(t, 1, impact.TrackCount)
+	require.EqualValues(t, 2, impact.ListenCount)
+	_, err = store.GetArtist(ctx, db.GetArtistOpts{Name: "New Credit"})
+	require.ErrorIs(t, err, db.ErrNotFound)
+}
+
+func TestDeleteImpactCountsStoredScrobblesMappedElsewhere(t *testing.T) {
+	ctx := context.Background()
+	store := newTestDB()
+	t.Cleanup(func() { store.Close(ctx) })
+	sourceArtist, err := store.SaveArtist(ctx, db.SaveArtistOpts{Name: "Source Artist"})
+	require.NoError(t, err)
+	targetArtist, err := store.SaveArtist(ctx, db.SaveArtistOpts{Name: "Target Artist"})
+	require.NoError(t, err)
+	sourceAlbum, err := store.SaveAlbum(ctx, db.SaveAlbumOpts{Title: "Source Album", ArtistIDs: []int32{sourceArtist.ID}})
+	require.NoError(t, err)
+	sharedAlbum, err := store.SaveAlbum(ctx, db.SaveAlbumOpts{Title: "Shared Album", ArtistIDs: []int32{targetArtist.ID, sourceArtist.ID}})
+	require.NoError(t, err)
+	source, err := store.SaveTrack(ctx, db.SaveTrackOpts{Title: "Source Track", AlbumID: sourceAlbum.ID, ArtistIDs: []int32{sourceArtist.ID}})
+	require.NoError(t, err)
+	primary, err := store.SaveTrack(ctx, db.SaveTrackOpts{Title: "Primary Track", AlbumID: sharedAlbum.ID, ArtistIDs: []int32{targetArtist.ID}})
+	require.NoError(t, err)
+	for _, id := range []int32{source.ID, primary.ID} {
+		require.NoError(t, store.SaveListen(ctx, db.SaveListenOpts{TrackID: id, UserID: 1}))
+	}
+	require.NoError(t, store.MapItem(ctx, db.ItemTrack, source.ID, primary.ID))
+
+	album, err := store.GetAlbum(ctx, db.GetAlbumOpts{ID: sourceAlbum.ID})
+	require.NoError(t, err)
+	require.False(t, album.Orphaned)
+	require.True(t, album.NoDisplayedTracks)
+	search, err := store.SearchAlbums(ctx, album.Title, false)
+	require.NoError(t, err)
+	require.Empty(t, search)
+	impact, err := store.PreviewMapping(ctx, db.ItemAlbum, sourceAlbum.ID, db.PreviewMappingOpts{PrimaryID: sharedAlbum.ID})
+	require.NoError(t, err)
+	require.Zero(t, impact.TrackCount)
+	require.Zero(t, impact.ListenCount)
+	require.Empty(t, impact.MappedAway)
+	require.NoError(t, store.MapItem(ctx, db.ItemAlbum, sourceAlbum.ID, sharedAlbum.ID))
+
+	for _, item := range []struct {
+		kind db.ItemType
+		id   int32
+	}{
+		{db.ItemAlbum, sourceAlbum.ID},
+		{db.ItemTrack, primary.ID},
+		{db.ItemArtist, sourceArtist.ID},
+	} {
+		count, err := store.CountListensRemovedByDelete(ctx, item.kind, item.id)
+		require.NoError(t, err)
+		require.EqualValues(t, 1, count)
+	}
+	require.NoError(t, store.DeleteArtist(ctx, sourceArtist.ID))
+	track, err := store.GetTrack(ctx, db.GetTrackOpts{ID: primary.ID})
+	require.NoError(t, err)
+	require.EqualValues(t, 1, track.ListenCount)
+}

@@ -87,7 +87,7 @@ func (s *Sqlite) SearchArtists(ctx context.Context, q string, original bool) ([]
 	for rows.Next() {
 		var a models.Artist
 		var mbzID, image sql.NullString
-		if err := rows.Scan(&a.ID, &a.Name, &mbzID, &image, &a.Mapped, &a.HiddenFromGuests, &a.Orphaned); err != nil {
+		if err := rows.Scan(&a.ID, &a.Name, &mbzID, &image, &a.Mapped, &a.HiddenFromGuests, &a.Orphaned, &a.NoDisplayedTracks); err != nil {
 			return nil, err
 		}
 		a.MbzID = parseNullableUUID(mbzID)
@@ -142,7 +142,7 @@ func (s *Sqlite) SearchAlbums(ctx context.Context, q string, original bool) ([]*
 		var a models.Album
 		var mbzID, image sql.NullString
 		var variousArtists int
-		if err := rows.Scan(&a.ID, &a.Title, &mbzID, &image, &variousArtists, &a.Mapped, &a.HiddenFromGuests, &a.Orphaned); err != nil {
+		if err := rows.Scan(&a.ID, &a.Title, &mbzID, &image, &variousArtists, &a.Mapped, &a.HiddenFromGuests, &a.Orphaned, &a.NoDisplayedTracks); err != nil {
 			return nil, err
 		}
 		a.MbzID = parseNullableUUID(mbzID)

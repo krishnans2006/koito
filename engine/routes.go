@@ -96,10 +96,12 @@ func bindRoutes(
 			r.Use(middleware.Authenticate(db, middleware.AuthModeSessionOrAPIKey))
 
 			r.Delete("/artist/{id}", handlers.DeleteArtistHandler(db))
+			r.Get("/artist/{id}/delete-impact", handlers.DeleteImpactHandler(db, database.ItemArtist))
 			r.Delete("/artist/{id}/aliases", handlers.DeleteArtistAliasHandler(db))
 			r.Post("/artist/{id}/merge", handlers.MergeArtistsHandler(db))
 			r.Post("/artist/{id}/mappings", handlers.MapItemHandler(db, database.ItemArtist))
 			r.Post("/artist/{id}/mappings/primary", handlers.CreatePrimaryItemHandler(db, database.ItemArtist))
+			r.Post("/artist/{id}/mappings/preview", handlers.PreviewMappingHandler(db, database.ItemArtist))
 			r.Delete("/artist/{id}/mappings/{source_id}", handlers.UnmapItemHandler(db, database.ItemArtist))
 			r.Post("/artist/{id}/aliases", handlers.CreateArtistAliasHandler(db))
 			r.Patch("/artist/{id}", handlers.UpdateArtistHandler(db))
@@ -108,10 +110,12 @@ func bindRoutes(
 			r.Patch("/artist/{id}/aliases/primary", handlers.SetPrimaryArtistAliasHandler(db))
 
 			r.Delete("/album/{id}", handlers.DeleteAlbumHandler(db))
+			r.Get("/album/{id}/delete-impact", handlers.DeleteImpactHandler(db, database.ItemAlbum))
 			r.Delete("/album/{id}/aliases", handlers.DeleteAlbumAliasHandler(db))
 			r.Post("/album/{id}/merge", handlers.MergeAlbumsHandler(db))
 			r.Post("/album/{id}/mappings", handlers.MapItemHandler(db, database.ItemAlbum))
 			r.Post("/album/{id}/mappings/primary", handlers.CreatePrimaryItemHandler(db, database.ItemAlbum))
+			r.Post("/album/{id}/mappings/preview", handlers.PreviewMappingHandler(db, database.ItemAlbum))
 			r.Delete("/album/{id}/mappings/{source_id}", handlers.UnmapItemHandler(db, database.ItemAlbum))
 			r.Post("/album/{id}/aliases", handlers.CreateAlbumAliasHandler(db))
 			r.Patch("/album/{id}", handlers.UpdateAlbumHandler(db))
@@ -121,6 +125,7 @@ func bindRoutes(
 			r.Patch("/album/{id}/artists/{artist_id}", handlers.SetPrimaryAlbumArtistHandler(db))
 
 			r.Delete("/track/{id}", handlers.DeleteTrackHandler(db))
+			r.Get("/track/{id}/delete-impact", handlers.DeleteImpactHandler(db, database.ItemTrack))
 			r.Delete("/track/{id}/aliases", handlers.DeleteTrackAliasHandler(db))
 			r.Delete("/track/{id}/artists/{artist_id}", handlers.DeleteTrackArtistHandler(db))
 			r.Post("/track/{id}/merge", handlers.MergeTracksHandler(db))

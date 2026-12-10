@@ -44,6 +44,8 @@ All three forms accept MusicBrainz IDs. An existing ID selects the corresponding
 
 Koito groups existing and future scrobbles under the primary item in history, activity, and rankings. An album mapping moves the displayed tracks to the primary album. An artist mapping updates the displayed credits on their tracks and albums. When all three mappings apply, Koito uses the primary track first, then resolves its album and artist credits. Each play keeps the duration and stored track of the version you listened to.
 
+Before saving an album or artist mapping, check the preview for the tracks and plays it affects. The play count includes scrobbles mapped into those tracks. Tracks whose primary takes them elsewhere are listed with links to their mappings. You can save a mapping that affects zero plays today for future scrobbles.
+
 The original item's page is still available by its ID. Open the mapping menu and click **Unmap** next to a mapping to restore the original display. Remove an item's mappings before merging it into another item. A primary item can receive permanent merges and keep its mappings. Mappings are stored in the SQLite database. Koito's JSON scrobble export contains the original plays, so re-create the mappings after importing that export into another instance.
 
 If you remove the last mapping from a primary track with no plays of its own, it drops out of ordinary search. Album and artist search use active tracks and their credits. You can still open the stored items by ID or find them in the mapping editor.
@@ -82,7 +84,7 @@ Hide applies to existing and future scrobbles and preserves the original records
 
 #### Deleting Items
 
-To delete an item, click the trash icon in the editing options. Doing so will open a confirmation dialogue. Once confirmed, the item you delete, as well as all of its children and listen activity, will be removed.
+To delete an item, click the trash icon in the editing options. The confirmation shows how many stored scrobbles will be deleted, including any displayed under a mapping. An album labeled **No displayed tracks** can still hold the original tracks for scrobbles displayed elsewhere.
 
 :::danger
 

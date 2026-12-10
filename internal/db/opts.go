@@ -50,6 +50,11 @@ type CreatePrimaryItemOpts struct {
 	Artists []NamedMappingItem `json:"artists"`
 }
 
+type PreviewMappingOpts struct {
+	CreatePrimaryItemOpts
+	PrimaryID int32 `json:"primary_id"`
+}
+
 type NamedMappingItem struct {
 	Name string    `json:"name"`
 	MBID uuid.UUID `json:"mbid,omitempty"`

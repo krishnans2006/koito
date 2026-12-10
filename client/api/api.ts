@@ -111,10 +111,33 @@ function mapItem(type: ItemType, from: number, to: number): Promise<Response> {
 }
 type NamedMappingItem = { name: string; mbid?: string };
 
-type PrimaryItemMetadata = Partial<NamedMappingItem> & {
+export type PrimaryItemMetadata = Partial<NamedMappingItem> & {
   album?: NamedMappingItem;
   artists?: NamedMappingItem[];
 };
+
+export type MappingPreviewRequest = PrimaryItemMetadata & { primary_id?: number };
+
+export type MappingImpact = {
+  track_count: number;
+  listen_count: number;
+  mapped_away: { id: number; title: string; primary_id: number; primary_title: string }[];
+};
+
+export async function previewMapping(
+  type: ItemType,
+  sourceId: number,
+  request: MappingPreviewRequest,
+  signal: AbortSignal,
+): Promise<MappingImpact> {
+  const response = await fetch(`/apis/web/v1/${type}/${sourceId}/mappings/preview`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(request),
+    signal,
+  });
+  return handleJson<MappingImpact>(response);
+}
 
 async function createPrimaryItem(
   type: ItemType,
@@ -389,6 +412,7 @@ export type ItemStatus = {
   mapped?: boolean;
   hidden_from_guests?: boolean;
   orphaned?: boolean;
+  no_displayed_tracks?: boolean;
 };
 type ItemMapping = {
   item_id: number;

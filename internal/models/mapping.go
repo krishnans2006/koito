@@ -8,3 +8,16 @@ type ItemMapping struct {
 	ItemStatus    ItemStatus `json:"item_status"`
 	PrimaryStatus ItemStatus `json:"primary_status"`
 }
+
+type MappingImpact struct {
+	TrackCount  int64             `json:"track_count"`
+	ListenCount int64             `json:"listen_count"`
+	MappedAway  []MappedAwayTrack `json:"mapped_away"`
+}
+
+type MappedAwayTrack struct {
+	ID           int32  `json:"id"`
+	Title        string `json:"title"`
+	PrimaryID    int32  `json:"primary_id"`
+	PrimaryTitle string `json:"primary_title"`
+}

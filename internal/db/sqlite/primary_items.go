@@ -73,15 +73,7 @@ func resolveMappingArtists(ctx context.Context, tx *sql.Tx, artists []db.NamedMa
 	var ids []int32
 	for _, artist := range artists {
 		name := strings.TrimSpace(artist.Name)
-		var id int32
-		var err error
-		if artist.MBID != uuid.Nil {
-			id, err = mappingItemByMBID(ctx, tx, artistMapping, artist.MBID)
-		} else {
-			err = tx.QueryRowContext(ctx, `
-				SELECT artist_id FROM artist_aliases WHERE alias = ? ORDER BY is_primary DESC, artist_id LIMIT 1
-			`, name).Scan(&id)
-		}
+		id, err := findMappingArtist(ctx, tx, artist)
 		if errors.Is(err, sql.ErrNoRows) {
 			if name == "" {
 				return nil, db.ErrInvalidPrimaryItem
@@ -98,29 +90,44 @@ func resolveMappingArtists(ctx context.Context, tx *sql.Tx, artists []db.NamedMa
 	return ids, nil
 }
 
-func resolvePrimaryAlbum(ctx context.Context, tx *sql.Tx, sourceID int32, album db.NamedMappingItem) (int32, error) {
+func findMappingArtist(ctx context.Context, tx *sql.Tx, artist db.NamedMappingItem) (int32, error) {
+	if artist.MBID != uuid.Nil {
+		return mappingItemByMBID(ctx, tx, artistMapping, artist.MBID)
+	}
+	var id int32
+	err := tx.QueryRowContext(ctx, `
+		SELECT artist_id FROM artist_aliases WHERE alias = ? ORDER BY is_primary DESC, artist_id LIMIT 1
+	`, strings.TrimSpace(artist.Name)).Scan(&id)
+	return id, err
+}
+
+func findPrimaryAlbum(ctx context.Context, tx *sql.Tx, sourceID int32, album db.NamedMappingItem) (int32, error) {
 	title := strings.TrimSpace(album.Name)
 	if title == "" && album.MBID == uuid.Nil {
 		return 0, db.ErrInvalidPrimaryItem
 	}
-	var id int32
-	var err error
 	if album.MBID != uuid.Nil {
-		id, err = mappingItemByMBID(ctx, tx, albumMapping, album.MBID)
-	} else {
-		// Reuse a release with the same title and a matching primary album credit.
-		err = tx.QueryRowContext(ctx, `
-			SELECT r.id FROM releases_with_title r
-			WHERE r.title = ? AND (r.id = ? OR EXISTS (
-				SELECT 1 FROM artist_releases ar
-				JOIN artist_releases src ON src.artist_id = ar.artist_id
-				WHERE ar.release_id = r.id AND src.release_id = ?
-				AND ar.is_primary = 1 AND src.is_primary = 1
-			)) ORDER BY r.id LIMIT 1`, title, sourceID, sourceID).Scan(&id)
+		return mappingItemByMBID(ctx, tx, albumMapping, album.MBID)
 	}
+	// Reuse a release with the same title and a matching primary album credit.
+	var id int32
+	err := tx.QueryRowContext(ctx, `
+		SELECT r.id FROM releases_with_title r
+		WHERE r.title = ? AND (r.id = ? OR EXISTS (
+			SELECT 1 FROM artist_releases ar
+			JOIN artist_releases src ON src.artist_id = ar.artist_id
+			WHERE ar.release_id = r.id AND src.release_id = ?
+			AND ar.is_primary = 1 AND src.is_primary = 1
+		)) ORDER BY r.id LIMIT 1`, title, sourceID, sourceID).Scan(&id)
+	return id, err
+}
+
+func resolvePrimaryAlbum(ctx context.Context, tx *sql.Tx, sourceID int32, album db.NamedMappingItem) (int32, error) {
+	id, err := findPrimaryAlbum(ctx, tx, sourceID, album)
 	if !errors.Is(err, sql.ErrNoRows) {
 		return id, err
 	}
+	title := strings.TrimSpace(album.Name)
 	if title == "" {
 		return 0, db.ErrInvalidPrimaryItem
 	}

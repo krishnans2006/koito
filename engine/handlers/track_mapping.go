@@ -63,6 +63,36 @@ func MapItemHandler(store db.ItemMappingStore, item db.ItemType) http.HandlerFun
 	}
 }
 
+func PreviewMappingHandler(store db.ItemMappingStore, item db.ItemType) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		ctx := r.Context()
+		id, err := utils.ParseIDParam(r, "id")
+		if err != nil || id <= 0 {
+			utils.WriteError(w, "invalid source "+string(item)+" id", http.StatusBadRequest)
+			return
+		}
+		opts, err := utils.DecodeBody[db.PreviewMappingOpts](r)
+		if err != nil {
+			utils.WriteError(w, "invalid request body or MusicBrainz ID", http.StatusBadRequest)
+			return
+		}
+		impact, err := store.PreviewMapping(ctx, item, id, opts)
+		switch {
+		case err == nil:
+			utils.WriteJSON(w, http.StatusOK, impact)
+		case errors.Is(err, db.ErrInvalidItemMapping), errors.Is(err, db.ErrInvalidPrimaryItem):
+			utils.WriteError(w, err.Error(), http.StatusBadRequest)
+		case errors.Is(err, db.ErrNotFound):
+			utils.WriteError(w, string(item)+" not found", http.StatusNotFound)
+		case errors.Is(err, db.ErrItemMappingConflict):
+			utils.WriteError(w, err.Error(), http.StatusConflict)
+		default:
+			logger.FromContext(ctx).Err(err).Msg("PreviewMappingHandler: Failed to preview mapping")
+			utils.WriteError(w, "failed to preview mapping", http.StatusInternalServerError)
+		}
+	}
+}
+
 func UnmapItemHandler(store db.ItemMappingStore, item db.ItemType) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		ctx := r.Context()

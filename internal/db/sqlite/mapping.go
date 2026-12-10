@@ -70,20 +70,27 @@ func (m mappingTable) hiddenStatus(ctx context.Context, id string) string {
 func (m mappingTable) statusColumns(ctx context.Context, id string, checkOrphaned bool) string {
 	mapped := m.hasTarget(id)
 	orphaned := "0"
+	noDisplayedTracks := "0"
 	// A guest's filtered history cannot establish that a catalog item is unused.
 	if checkOrphaned && !db.GuestVisibility(ctx) {
-		var used string
+		var used, searchable string
 		switch m {
 		case trackMapping:
 			used = trackHasActivity(id)
 		case albumMapping:
-			used = m.hasSources(id) + " OR " + albumHasSearchableTracks(ctx, id)
+			used = m.hasSources(id) + " OR EXISTS (SELECT 1 FROM tracks WHERE release_id = " + id + ")"
+			searchable = albumHasSearchableTracks(ctx, id)
 		case artistMapping:
-			used = m.hasSources(id) + " OR " + artistHasSearchableCredits(ctx, id)
+			used = m.hasSources(id) + " OR EXISTS (SELECT 1 FROM artist_tracks WHERE artist_id = " + id + ")" +
+				" OR EXISTS (SELECT 1 FROM artist_releases WHERE artist_id = " + id + ")"
+			searchable = artistHasSearchableCredits(ctx, id)
 		}
 		orphaned = "NOT (" + mapped + " OR " + used + ")"
+		if searchable != "" {
+			noDisplayedTracks = "NOT " + mapped + " AND (" + used + ") AND NOT " + searchable
+		}
 	}
-	return mapped + ", " + m.hiddenStatus(ctx, id) + ", " + orphaned
+	return mapped + ", " + m.hiddenStatus(ctx, id) + ", " + orphaned + ", " + noDisplayedTracks
 }
 
 // boundID resolves the named ID parameter for a read, including the visibility
