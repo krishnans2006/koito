@@ -118,6 +118,21 @@ export async function getMaintenanceItems(
   return handleJson<PaginatedResponse<MaintenanceItem>>(response);
 }
 
+export async function getMaintenanceMappings(
+  type: ItemType,
+  page: number,
+  includeParents: boolean,
+  signal: AbortSignal,
+): Promise<PaginatedResponse<MaintenanceMappingGroup>> {
+  const params = new URLSearchParams({ page: String(page), limit: "25" });
+  if (includeParents) params.set("parents", "true");
+  const response = await fetch(
+    `/apis/web/v1/maintenance/mapped/${type}?${params}`,
+    { signal },
+  );
+  return handleJson<PaginatedResponse<MaintenanceMappingGroup>>(response);
+}
+
 function mapItem(type: ItemType, from: number, to: number): Promise<Response> {
   return fetch(`/apis/web/v1/${type}/${to}/mappings`, {
     method: "POST",
@@ -433,6 +448,14 @@ export type ItemStatus = {
   no_displayed_tracks?: boolean;
 };
 export type MaintenanceView = "untagged" | "hidden";
+export type MaintenanceMappingGroup = {
+  id: number;
+  title: string;
+  status: ItemStatus;
+  sources: ItemMapping[];
+  album_mapping?: ItemMapping;
+  artist_mappings?: ItemMapping[];
+};
 export type MaintenanceItem = ItemStatus & {
   id: number;
   title: string;

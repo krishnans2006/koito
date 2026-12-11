@@ -16,6 +16,9 @@ export default function Maintenance() {
         <NavLink to="/maintenance/hidden" className="period-selector uppercase py-2">
           Hidden
         </NavLink>
+        <NavLink to="/maintenance/mapped" className="period-selector uppercase py-2">
+          Mapped
+        </NavLink>
       </nav>
       <Outlet />
     </main>

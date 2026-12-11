@@ -133,4 +133,5 @@ type DB interface {
 	PurgeAllData(ctx context.Context) error
 	CountListensRemovedByDelete(ctx context.Context, item ItemType, id int32) (int64, error)
 	GetMaintenanceItems(ctx context.Context, view MaintenanceView, item ItemType, opts GetItemsOpts) (*PaginatedResponse[models.MaintenanceItem], error)
+	GetMaintenanceMappings(ctx context.Context, item ItemType, includeParents bool, opts GetItemsOpts) (*PaginatedResponse[MaintenanceMappingGroup], error)
 }

@@ -75,6 +75,7 @@ func bindRoutes(
 			r.Use(middleware.Authenticate(db, middleware.AuthModeSessionCookie))
 			r.Get("/untagged/{item}", handlers.GetMaintenanceItemsHandler(db, database.MaintenanceUntagged))
 			r.Get("/hidden/{item}", handlers.GetMaintenanceItemsHandler(db, database.MaintenanceHidden))
+			r.Get("/mapped/{item}", handlers.GetMaintenanceMappingsHandler(db))
 		})
 
 		r.Post("/logout", handlers.LogoutHandler(db))

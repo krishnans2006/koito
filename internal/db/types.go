@@ -36,6 +36,15 @@ const (
 	MaintenanceDirectlyHidden MaintenanceView = "directly hidden"
 )
 
+type MaintenanceMappingGroup struct {
+	ID             int32                `json:"id"`
+	Title          string               `json:"title"`
+	Status         models.ItemStatus    `json:"status"`
+	Sources        []models.ItemMapping `json:"sources"`
+	AlbumMapping   *models.ItemMapping  `json:"album_mapping,omitempty"`
+	ArtistMappings []models.ItemMapping `json:"artist_mappings,omitempty"`
+}
+
 type RankedItem[T any] struct {
 	Item T     `json:"item"`
 	Rank int64 `json:"rank"`

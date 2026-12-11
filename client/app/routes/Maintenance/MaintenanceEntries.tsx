@@ -1,4 +1,3 @@
-import { Tabs, TabsContent, TabsList, TabsTrigger } from "@radix-ui/react-tabs";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   getMaintenanceItems,
@@ -9,72 +8,30 @@ import {
   type MaintenanceView,
 } from "api/api";
 import { useCallback, useState } from "react";
-import { useSearchParams } from "react-router";
 import ArtistLinks from "~/components/ArtistLinks";
 import UpdateMbzID from "~/components/modals/EditModal/UpdateMbzID";
 import MergeModal from "~/components/modals/MergeModal";
 import { Modal } from "~/components/modals/Modal";
 import MediaItem from "~/components/primitives/MediaItem";
 import SubHeader from "~/components/primitives/SubHeader";
-
-const itemTypes = ["artist", "album", "track"] as const;
-const itemLabels = { artist: "Artist", album: "Album", track: "Track" } as const;
-const itemTabs = itemTypes.map((type) => ({
-  value: type,
-  type,
-  label: `${itemLabels[type]}s`,
-  directlyHidden: type !== "artist",
-}));
-const hiddenTabs = [
-  ...itemTabs,
-  { value: "all-albums", type: "album", label: "All Albums", directlyHidden: false },
-  { value: "all-tracks", type: "track", label: "All Tracks", directlyHidden: false },
-] as const;
+import MaintenanceTabs, { itemLabels, MaintenancePagination } from "./MaintenanceTabs";
 
 export default function MaintenanceEntries({ view }: { view: MaintenanceView }) {
-  const [params, setParams] = useSearchParams();
-  const tabs = view === "hidden" ? hiddenTabs : itemTabs;
-  const tab = tabs.find((tab) => tab.value === params.get("type")) ?? tabs[0];
-  const requestedPage = Number(params.get("page"));
-  const page = Number.isSafeInteger(requestedPage) && requestedPage > 0
-    ? requestedPage
-    : 1;
-
-  const label = view === "hidden" ? "Hidden" : "Untagged";
-
   return (
-    <Tabs
-      value={tab.value}
-      onValueChange={(type) => setParams({ type }, { preventScrollReset: true })}
-    >
-      <TabsList
-        aria-label={`${label} items`}
-        className="flex w-fit flex-wrap gap-x-4 sm:gap-x-10 text-sm sm:text-base px-3 sm:px-6 card mb-4"
-      >
-        {tabs.map(({ value, type, label: tabLabel }) => (
-          <TabsTrigger
-            key={value}
-            value={value}
-            aria-label={value === type ? `${label} ${type}s` : `All hidden ${type}s`}
-            className="uppercase period-selector py-2"
-          >
-            {tabLabel}
-          </TabsTrigger>
-        ))}
-      </TabsList>
-      {tabs.map(({ value, type, directlyHidden }) => (
-        <TabsContent key={value} value={value}>
-          <MaintenanceList
-            key={page}
-            view={view}
-            type={type}
-            directlyHidden={view === "hidden" && directlyHidden}
-            page={page}
-            onPageChange={(page) => setParams({ type: value, page: String(page) })}
-          />
-        </TabsContent>
-      ))}
-    </Tabs>
+    <MaintenanceTabs
+      label={view === "hidden" ? "Hidden" : "Untagged"}
+      showAll={view === "hidden"}
+      render={({ type, all, page, onPageChange }) => (
+        <MaintenanceList
+          key={page}
+          view={view}
+          type={type}
+          directlyHidden={view === "hidden" && !all && type !== "artist"}
+          page={page}
+          onPageChange={onPageChange}
+        />
+      )}
+    />
   );
 }
 
@@ -125,8 +82,6 @@ function MaintenanceList({
   if (error) return <p className="error" role="alert">{error.message}</p>;
   if (!data?.items.length) return <p>No {directlyHidden ? "directly hidden" : view} {type}s.</p>;
 
-  const { current_page, has_next_page, total_record_count, items_per_page } = data;
-  const lastPage = Math.ceil(total_record_count / items_per_page);
   const actionClasses =
     "bg border rounded-md px-3 py-1.5 hover-bg-secondary disabled:opacity-50";
 
@@ -184,27 +139,7 @@ function MaintenanceList({
           </li>
         ))}
       </ul>
-      {lastPage > 1 && (
-        <div className="flex justify-center items-center gap-3 mt-3">
-          <button
-            type="button"
-            className="default"
-            disabled={current_page <= 1}
-            onClick={() => onPageChange(current_page - 1)}
-          >
-            Prev
-          </button>
-          <span>Page {current_page} of {lastPage}</span>
-          <button
-            type="button"
-            className="default"
-            disabled={!has_next_page}
-            onClick={() => onPageChange(current_page + 1)}
-          >
-            Next
-          </button>
-        </div>
-      )}
+      <MaintenancePagination data={data} onPageChange={onPageChange} />
       {selected?.action === "edit" && (
         <Modal isOpen onClose={close}>
           <SubHeader>{selected.item.title}</SubHeader>
