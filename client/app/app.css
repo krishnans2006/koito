@@ -217,7 +217,8 @@ button.period-selector {
   color: var(--color-fg-secondary);
 }
 button.period-selector:disabled,
-button.period-selector[disabled]:hover {
+button.period-selector[disabled]:hover,
+button.period-selector[aria-selected="true"] {
   color: var(--color-fg);
 }
 button.period-selector:hover {

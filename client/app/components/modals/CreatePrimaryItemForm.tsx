@@ -10,12 +10,14 @@ export default function CreatePrimaryItemForm({
   title,
   onCancel,
   onClose,
+  onSuccess,
 }: {
   type: ItemType;
   sourceId: number;
   title: string;
   onCancel: () => void;
   onClose: () => void;
+  onSuccess?: () => void;
 }) {
   const [artistFields, setArtistFields] = useState(1);
   const [saving, setSaving] = useState(false);
@@ -52,7 +54,9 @@ export default function CreatePrimaryItemForm({
     setSaving(true);
     try {
       const { ids } = await createPrimaryItem(type, sourceId, readMetadata(event.currentTarget));
-      if (type === "artist") {
+      if (onSuccess) {
+        onSuccess();
+      } else if (type === "artist") {
         window.location.reload();
       } else {
         window.location.assign(`/${type}/${ids[0]}`);

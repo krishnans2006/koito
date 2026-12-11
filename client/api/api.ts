@@ -102,6 +102,18 @@ function getMappings(type: ItemType, id: number): Promise<ItemMapping[]> {
   return apiFetch<ItemMapping[]>(`/apis/web/v1/${type}/${id}/mappings`);
 }
 
+export async function getUntaggedItems(
+  type: ItemType,
+  page: number,
+  signal: AbortSignal,
+): Promise<PaginatedResponse<UntaggedItem>> {
+  const response = await fetch(
+    `/apis/web/v1/maintenance/untagged/${type}?page=${page}&limit=25`,
+    { signal },
+  );
+  return handleJson<PaginatedResponse<UntaggedItem>>(response);
+}
+
 function mapItem(type: ItemType, from: number, to: number): Promise<Response> {
   return fetch(`/apis/web/v1/${type}/${to}/mappings`, {
     method: "POST",
@@ -413,6 +425,15 @@ export type ItemStatus = {
   hidden_from_guests?: boolean;
   orphaned?: boolean;
   no_displayed_tracks?: boolean;
+};
+export type UntaggedItem = ItemStatus & {
+  id: number;
+  title: string;
+  image: ImageList;
+  artists?: SimpleArtists[];
+  album_title?: string;
+  is_various_artists?: boolean;
+  has_mapped_sources?: boolean;
 };
 type ItemMapping = {
   item_id: number;

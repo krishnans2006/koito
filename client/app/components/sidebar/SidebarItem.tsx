@@ -49,6 +49,7 @@ export default function SidebarItem({
       <Popup position="right" space={space ?? 20} inner={popupInner}>
         {to ? (
           <Link
+            aria-label={name}
             target={externalLink ? "_blank" : ""}
             className={classes}
             to={to}

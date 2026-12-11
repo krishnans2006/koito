@@ -21,7 +21,9 @@ import MappingImpactSummary, { useMappingPreview } from "./MappingImpactSummary"
 
 interface Props {
   onClose: () => void;
+  onSuccess?: () => void;
   mappings?: ItemMapping[];
+  mapFromCurrent?: boolean;
   type: "Artist" | "Album" | "Track";
   currentId: number;
   currentTitle: string;
@@ -56,8 +58,9 @@ export default function MergeModal(props: Props) {
   };
 
   const current = { id: props.currentId, title: props.currentTitle };
-  const from = mergeOrderReversed ? current : mergeTarget;
-  const to = mergeOrderReversed ? mergeTarget : current;
+  const fromCurrent = props.mapFromCurrent || mergeOrderReversed;
+  const from = fromCurrent ? current : mergeTarget;
+  const to = fromCurrent ? mergeTarget : current;
   const showPreview = isMapping && type !== "track" && mergeTarget.id !== 0 && !creatingPrimary;
   const preview = useMappingPreview(type, from.id, showPreview ? { primary_id: to.id } : undefined);
 
@@ -73,7 +76,9 @@ export default function MergeModal(props: Props) {
         const { error } = await response.json();
         throw new Error(error);
       }
-      if (destination && destination !== props.currentId) {
+      if (props.onSuccess) {
+        props.onSuccess();
+      } else if (destination && destination !== props.currentId) {
         const path = `/${type}/${destination}`;
         if (isMapping) {
           window.location.assign(path);
@@ -119,6 +124,7 @@ export default function MergeModal(props: Props) {
           title={props.currentTitle}
           onCancel={() => setCreatingPrimary(false)}
           onClose={props.onClose}
+          onSuccess={props.onSuccess}
         />
       </Modal>
     );
@@ -126,7 +132,9 @@ export default function MergeModal(props: Props) {
 
   return (
     <Modal isOpen onClose={props.onClose}>
-      <SubHeader>{action} {props.type}s</SubHeader>
+      <SubHeader>
+        {props.mapFromCurrent ? `Map ${props.currentTitle}` : `${action} ${props.type}s`}
+      </SubHeader>
       {isMapping && (
         <p className="mb-4">
           {type === "artist"
@@ -186,17 +194,19 @@ export default function MergeModal(props: Props) {
             >
               {isMapping ? `Map ${props.type}s` : "Merge Items"}
             </AsyncButton>
-            <div className="flex items-center gap-2 mt-3">
-              <input
-                type="checkbox"
-                id="reverse-merge-order"
-                checked={mergeOrderReversed}
-                onChange={() => setMergeOrderReversed(!mergeOrderReversed)}
-              />
-              <label htmlFor="reverse-merge-order">
-                Reverse {isMapping ? "mapping" : "merge"} order
-              </label>
-            </div>
+            {!props.mapFromCurrent && (
+              <div className="flex items-center gap-2 mt-3">
+                <input
+                  type="checkbox"
+                  id="reverse-merge-order"
+                  checked={mergeOrderReversed}
+                  onChange={() => setMergeOrderReversed(!mergeOrderReversed)}
+                />
+                <label htmlFor="reverse-merge-order">
+                  Reverse {isMapping ? "mapping" : "merge"} order
+                </label>
+              </div>
+            )}
             {!isMapping && type !== "track" && (
               <div className="flex items-center gap-2 mt-3">
                 <input

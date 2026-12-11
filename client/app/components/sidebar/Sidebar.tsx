@@ -1,10 +1,12 @@
-import { ExternalLink, History, Home, Info } from "lucide-react";
+import { ExternalLink, History, Home, Info, Wrench } from "lucide-react";
 import SidebarSearch from "./SidebarSearch";
 import SidebarItem from "./SidebarItem";
 import SidebarSettings from "./SidebarSettings";
+import { useAppContext } from "~/providers/AppProvider";
 
 export default function Sidebar() {
   const iconSize = 18;
+  const { user } = useAppContext();
 
   return (
     <div
@@ -53,6 +55,17 @@ export default function Sidebar() {
         >
           <History size={iconSize} />
         </SidebarItem>
+        {user && (
+          <SidebarItem
+            space={22}
+            to="/maintenance"
+            name="Maintenance"
+            onClick={() => {}}
+            modal={<></>}
+          >
+            <Wrench size={iconSize} />
+          </SidebarItem>
+        )}
       </div>
       <div className="flex gap-4 sm:flex-col">
         <SidebarItem
