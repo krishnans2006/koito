@@ -12,6 +12,7 @@ interface AppContextType {
   configurableHomeActivity: boolean;
   homeItems: number;
   defaultTheme: string;
+  timeZone: string | undefined;
   currentVersion: string;
   updateAvailable: boolean;
   firstActivity: Date | undefined;
@@ -35,6 +36,7 @@ export const AppProvider = ({ children }: { children: React.ReactNode }) => {
   const [defaultTheme, setDefaultTheme] = useState<string | undefined>(
     undefined,
   );
+  const [timeZone, setTimeZone] = useState<string>();
   const [configurableHomeActivity, setConfigurableHomeActivity] =
     useState<boolean>(false);
   const [homeItems, setHomeItems] = useState<number>(0);
@@ -64,6 +66,7 @@ export const AppProvider = ({ children }: { children: React.ReactNode }) => {
 
     getCfg().then((cfg) => {
       console.log(cfg);
+      setTimeZone(cfg.timezone);
       if (cfg.default_theme !== "") {
         setDefaultTheme(cfg.default_theme);
       } else {
@@ -100,6 +103,7 @@ export const AppProvider = ({ children }: { children: React.ReactNode }) => {
     configurableHomeActivity,
     homeItems,
     defaultTheme,
+    timeZone,
     currentVersion,
     updateAvailable,
     firstActivity,

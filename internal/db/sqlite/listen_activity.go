@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"sort"
+	"strings"
 	"time"
 
 	"github.com/gabehf/koito/internal/db"
@@ -19,90 +20,72 @@ func (s *Sqlite) GetListenActivity(ctx context.Context, opts db.ListenActivityOp
 		opts.Range = db.DefaultRange
 	}
 
-	t1, t2 := db.ListenActivityOptsToTimes(opts)
+	start, end := db.ListenActivityOptsToTimes(opts)
+	loc := start.Location()
 
-	loc := opts.Timezone
-
-	var rows *sql.Rows
-	var err error
-
+	dateSQL, args := listenDateSQL(start, end)
+	args = append(args, start.Unix(), end.Unix())
+	var join, filter string
 	switch {
 	case opts.ArtistID > 0:
-		rows, err = s.db.QueryContext(ctx, `
-			SELECT (l.listened_at / 3600) * 3600 AS hour_bucket, COUNT(*) AS listen_count
-			FROM `+mappedListens(ctx)+` l
-			WHERE l.listened_at >= ? AND l.listened_at < ? AND l.track_id IN `+mappedArtistTrackIDs(ctx)+`
-			GROUP BY hour_bucket`,
-			t1.Unix(), t2.Unix(), sql.Named("artist_id", opts.ArtistID),
-		)
+		filter = " AND l.track_id IN " + mappedArtistTrackIDs(ctx)
+		args = append(args, sql.Named("artist_id", opts.ArtistID))
 	case opts.AlbumID > 0:
-		rows, err = s.db.QueryContext(ctx, `
-			SELECT (l.listened_at / 3600) * 3600 AS hour_bucket, COUNT(*) AS listen_count
-			FROM `+mappedListens(ctx)+` l
-			JOIN mapped_tracks t ON l.track_id = t.id
-			WHERE l.listened_at >= ? AND l.listened_at < ? AND t.release_id = `+albumMapping.boundID(ctx, true)+`
-			GROUP BY hour_bucket`,
-			t1.Unix(), t2.Unix(), sql.Named("release_id", opts.AlbumID),
-		)
+		join = " JOIN mapped_tracks t ON l.track_id = t.id"
+		filter = " AND t.release_id = " + albumMapping.boundID(ctx, true)
+		args = append(args, sql.Named("release_id", opts.AlbumID))
 	case opts.TrackID > 0:
-		rows, err = s.db.QueryContext(ctx, `
-			SELECT (listened_at / 3600) * 3600 AS hour_bucket, COUNT(*) AS listen_count
-			FROM `+mappedListens(ctx)+`
-			WHERE listened_at >= ? AND listened_at < ? AND track_id = `+trackMapping.boundID(ctx, true)+`
-			GROUP BY hour_bucket`,
-			t1.Unix(), t2.Unix(), sql.Named("track_id", opts.TrackID),
-		)
-	default:
-		rows, err = s.db.QueryContext(ctx, `
-			SELECT (listened_at / 3600) * 3600 AS hour_bucket, COUNT(*) AS listen_count
-			FROM `+mappedListens(ctx)+`
-			WHERE listened_at >= ? AND listened_at < ?
-			GROUP BY hour_bucket`,
-			t1.Unix(), t2.Unix(),
-		)
+		filter = " AND l.track_id = " + trackMapping.boundID(ctx, true)
+		args = append(args, sql.Named("track_id", opts.TrackID))
 	}
 
+	rows, err := s.db.QueryContext(ctx, `
+		SELECT `+dateSQL+` AS day, COUNT(*)
+		FROM `+mappedListens(ctx)+` l`+join+`
+		WHERE l.listened_at BETWEEN ? AND ?`+filter+`
+		GROUP BY day ORDER BY day`, args...)
 	if err != nil {
 		return nil, fmt.Errorf("GetListenActivity: %w", err)
 	}
 	defer rows.Close()
 
-	countsByDay := make(map[time.Time]int)
-
+	activity := make([]db.ListenActivityItem, 0)
 	for rows.Next() {
-		var hourUnix int64
-		var count int
-		if err := rows.Scan(&hourUnix, &count); err != nil {
+		var date string
+		var count int64
+		if err := rows.Scan(&date, &count); err != nil {
 			return nil, err
 		}
-
-		// Convert the UTC hour block to a Go time object localized to the user's timezone
-		t := time.Unix(hourUnix, 0).In(loc)
-
-		// Strip the hours/minutes/seconds to collapse it into a pure calendar day
-		day := time.Date(t.Year(), t.Month(), t.Day(), 0, 0, 0, 0, loc)
-
-		countsByDay[day] += count
-	}
-
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-
-	// Convert the map to the final slice and sort it chronologically
-	activity := make([]db.ListenActivityItem, 0, len(countsByDay))
-	for day, count := range countsByDay {
+		day, err := time.Parse(time.DateOnly, date)
+		if err != nil {
+			return nil, err
+		}
 		activity = append(activity, db.ListenActivityItem{
-			Start:   day,
-			Listens: int64(count),
+			Start:   db.LocalDayStart(day, loc),
+			Listens: count,
 		})
 	}
+	return activity, rows.Err()
+}
 
-	sort.Slice(activity, func(i, j int) bool {
-		return activity[i].Start.Before(activity[j].Start)
-	})
-
-	return activity, nil
+// SQLite accepts a UTC timestamp and an offset. Apply each offset only during
+// the part of the requested range where it is in effect.
+func listenDateSQL(start, end time.Time) (string, []any) {
+	var cases strings.Builder
+	var args []any
+	for {
+		_, offset := start.Zone()
+		_, next := start.ZoneBounds()
+		if !next.After(start) || next.After(end) {
+			if cases.Len() == 0 {
+				return "date(l.listened_at + ?, 'unixepoch')", []any{offset}
+			}
+			return "date(l.listened_at + (CASE " + cases.String() + "ELSE ? END), 'unixepoch')", append(args, offset)
+		}
+		cases.WriteString("WHEN l.listened_at < ? THEN ? ")
+		args = append(args, next.Unix(), offset)
+		start = next
+	}
 }
 
 func (s *Sqlite) GetListenStreak(ctx context.Context, opts db.ListenActivityOpts) (int, error) {

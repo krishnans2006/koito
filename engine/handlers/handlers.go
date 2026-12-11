@@ -107,6 +107,13 @@ func TimeframeFromRequest(r *http.Request) db.Timeframe {
 	}
 }
 
+func activityTimezone(loc *time.Location) *time.Location {
+	if loc == time.Local {
+		return time.UTC
+	}
+	return loc
+}
+
 func parseTZ(r *http.Request) *time.Location {
 
 	// this map is obviously AI.

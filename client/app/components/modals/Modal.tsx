@@ -5,12 +5,14 @@ export function Modal({
   isOpen,
   onClose,
   children,
+  labelledBy,
   maxW,
   h,
 }: {
   isOpen: boolean;
   onClose: () => void;
   children: React.ReactNode;
+  labelledBy?: string;
   maxW?: number;
   h?: number;
 }) {
@@ -88,6 +90,9 @@ export function Modal({
     >
       <div
         ref={modalRef}
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby={labelledBy}
         className={`border bg-secondary rounded-(--border-radius) p-6 w-full relative max-h-4/5 overflow-y-auto transition-all duration-100 ${
           isClosing ? "animate-fade-out-scale" : "animate-fade-in-scale"
         }`}
@@ -95,6 +100,8 @@ export function Modal({
       >
         {children}
         <button
+          type="button"
+          aria-label="Close dialog"
           onClick={onClose}
           className="absolute text-xl top-1 right-2 sm:top-3 sm:right-4 text-(--color-fg-tertiary) hover:text-(--color-fg) hover:cursor-pointer"
         >

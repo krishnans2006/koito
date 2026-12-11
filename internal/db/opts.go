@@ -154,7 +154,8 @@ type GetItemsOpts struct {
 	AlbumID  int
 
 	// Used for getting listens
-	TrackID int
+	TrackID    int
+	ListenDate *time.Time // Calendar date in Timeframe.Timezone, taking precedence over its range.
 }
 
 type ListenActivityOpts struct {

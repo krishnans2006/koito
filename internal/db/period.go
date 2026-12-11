@@ -51,6 +51,26 @@ const (
 	DefaultRange int = 12
 )
 
+// LocalDayStart returns the first instant on or after a calendar date in loc.
+// When a timezone transition skips midnight, the day starts at the transition.
+func LocalDayStart(date time.Time, loc *time.Location) time.Time {
+	year, month, day := date.Date()
+	midnight := time.Date(year, month, day, 0, 0, 0, 0, time.UTC)
+	spanStart := midnight.Add(-24 * time.Hour).In(loc)
+	for {
+		_, offset := spanStart.Zone()
+		_, next := spanStart.ZoneBounds()
+		start := midnight.Add(-time.Duration(offset) * time.Second)
+		if start.Before(spanStart) {
+			start = spanStart
+		}
+		if !next.After(spanStart) || start.Before(next) {
+			return start.In(loc)
+		}
+		spanStart = next
+	}
+}
+
 // start is the time of 00:00 at the beginning of opts.Range opts.Steps ago,
 // end is the end time of the current opts.Step.
 // E.g. if step is StepWeek and range is 4, start will be the time 00:00 on Sunday on the 4th week ago,
@@ -65,15 +85,15 @@ func ListenActivityOptsToTimes(opts ListenActivityOpts) (start, end time.Time) {
 
 	// If Year (and optionally Month) are specified, use calendar boundaries
 	if opts.Year != 0 {
+		month := time.January
+		months := 12
 		if opts.Month != 0 {
-			// Specific month of a specific year
-			start = time.Date(opts.Year, time.Month(opts.Month), 1, 0, 0, 0, 0, loc)
-			end = start.AddDate(0, 1, 0).Add(-time.Nanosecond)
-		} else {
-			// Whole year
-			start = time.Date(opts.Year, 1, 1, 0, 0, 0, 0, loc)
-			end = start.AddDate(1, 0, 0).Add(-time.Nanosecond)
+			month = time.Month(opts.Month)
+			months = 1
 		}
+		date := time.Date(opts.Year, month, 1, 0, 0, 0, 0, time.UTC)
+		start = LocalDayStart(date, loc)
+		end = LocalDayStart(date.AddDate(0, months, 0), loc).Add(-time.Nanosecond)
 		return start, end
 	}
 
@@ -82,11 +102,6 @@ func ListenActivityOptsToTimes(opts ListenActivityOpts) (start, end time.Time) {
 
 	// Determine step and align accordingly
 	switch opts.Step {
-	case StepDay:
-		today := time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, loc)
-		start = today.AddDate(0, 0, -opts.Range)
-		end = today.AddDate(0, 0, 1).Add(-time.Nanosecond)
-
 	case StepWeek:
 		// Align to most recent Sunday
 		weekday := int(now.Weekday()) // Sunday = 0
@@ -107,10 +122,9 @@ func ListenActivityOptsToTimes(opts ListenActivityOpts) (start, end time.Time) {
 		end = firstOfThisYear.AddDate(1, 0, 0).Add(-time.Nanosecond)
 
 	default:
-		// Default to daily
-		today := time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, loc)
-		start = today.AddDate(0, 0, -opts.Range)
-		end = today.AddDate(0, 0, 1).Add(-time.Nanosecond)
+		today := time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, time.UTC)
+		start = LocalDayStart(today.AddDate(0, 0, -opts.Range), loc)
+		end = LocalDayStart(today.AddDate(0, 0, 1), loc).Add(-time.Nanosecond)
 	}
 
 	return start, end

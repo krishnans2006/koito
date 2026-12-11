@@ -12,7 +12,8 @@ interface ListensTableProps {
   npData?: NowPlaying;
   showNP?: boolean;
   hideArtists?: boolean;
-  onDelete: (listen: Listen) => void;
+  onDelete?: (listen: Listen) => void;
+  timeFormat?: Intl.DateTimeFormat;
 }
 
 export default function ListensTable({
@@ -21,6 +22,7 @@ export default function ListensTable({
   showNP,
   hideArtists,
   onDelete,
+  timeFormat,
 }: ListensTableProps) {
   const { user } = useAppContext();
   const imgColSizeClasses = "py-3 min-w-8 sm:min-w-11";
@@ -100,20 +102,24 @@ export default function ListensTable({
             </td>
             <td
               className={`text-end whitespace-nowrap ${timeColClasses}`}
-              title={new Date(item.time).toString()}
+              title={timeFormat ? undefined : new Date(item.time).toString()}
             >
-              {timeSince(new Date(item.time))}
+              <time dateTime={item.time}>
+                {timeFormat?.format(new Date(item.time)) ??
+                  timeSince(new Date(item.time))}
+              </time>
             </td>
-            <td className="hidden sm:table">
-              <button
-                onClick={() => onDelete(item)}
-                className="absolute top-1/2 -translate-y-1/2 opacity-0 group-hover:opacity-100 transition-opacity text-(--color-fg-tertiary) hover:text-(--color-error)"
-                aria-label="Delete"
-                hidden={!user}
-              >
-                ×
-              </button>
-            </td>
+            {user && onDelete && (
+              <td className="hidden sm:table">
+                <button
+                  onClick={() => onDelete(item)}
+                  className="absolute top-1/2 -translate-y-1/2 opacity-0 group-hover:opacity-100 transition-opacity text-(--color-fg-tertiary) hover:text-(--color-error)"
+                  aria-label="Delete"
+                >
+                  ×
+                </button>
+              </td>
+            )}
           </tr>
         ))}
       </tbody>
