@@ -11,23 +11,23 @@ import (
 )
 
 type mappingTable struct {
-	items, table, key string
-	titles, title     string
-	hidden            string
+	items, table, key      string
+	titles, title          string
+	hidden, directlyHidden string
 }
 
 var (
 	trackMapping = mappingTable{
 		items: "tracks", table: "track_mappings", key: "track_id",
-		titles: "tracks_with_title", title: "title", hidden: "guest_hidden_tracks",
+		titles: "tracks_with_title", title: "title", hidden: "guest_hidden_tracks", directlyHidden: "hidden_tracks",
 	}
 	albumMapping = mappingTable{
 		items: "releases", table: "album_mappings", key: "release_id",
-		titles: "releases_with_title", title: "title", hidden: "guest_hidden_albums",
+		titles: "releases_with_title", title: "title", hidden: "guest_hidden_albums", directlyHidden: "hidden_albums",
 	}
 	artistMapping = mappingTable{
 		items: "artists", table: "artist_mappings", key: "artist_id",
-		titles: "artists_with_name", title: "name", hidden: "guest_hidden_artists",
+		titles: "artists_with_name", title: "name", hidden: "guest_hidden_artists", directlyHidden: "hidden_artists",
 	}
 )
 

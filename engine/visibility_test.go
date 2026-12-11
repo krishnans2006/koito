@@ -55,6 +55,23 @@ func setHidden(t *testing.T, item db.ItemType, id int32, hidden bool) {
 	visibilityRequest(t, http.MethodPatch, endpoint, fmt.Sprintf(`{"hidden":%t}`, hidden), true, http.StatusNoContent)
 }
 
+func assertHiddenMaintenanceItems(t *testing.T, item db.ItemType, direct bool, expected ...int32) {
+	t.Helper()
+	path := "/maintenance/hidden/" + string(item)
+	if direct {
+		path += "?direct=true"
+	}
+	visibilityRequest(t, http.MethodGet, "/apis/web/v1"+path, "", false, http.StatusUnauthorized)
+	result := getVisibilityJSON[db.PaginatedResponse[models.MaintenanceItem]](t, path, true)
+	ids := make([]int32, 0, len(result.Items))
+	for _, entry := range result.Items {
+		require.True(t, entry.HiddenFromGuests)
+		ids = append(ids, entry.ID)
+	}
+	require.ElementsMatch(t, expected, ids)
+	require.EqualValues(t, len(expected), result.TotalCount)
+}
+
 func TestHiddenItems(t *testing.T) {
 	truncateTestData(t)
 	t.Cleanup(func() { truncateTestData(t) })
@@ -87,8 +104,8 @@ func TestHiddenItems(t *testing.T) {
 		return track
 	}
 	privateTrack := addListen("Private Track", publicAlbum.ID, start, publicArtist.ID)
-	addListen("Private Collaboration", artistAlbum.ID, start.Add(time.Second), publicArtist.ID, privateArtist.ID)
-	addListen("Private Album Track", privateAlbum.ID, start.Add(2*time.Second), publicArtist.ID)
+	collaboration := addListen("Private Collaboration", artistAlbum.ID, start.Add(time.Second), publicArtist.ID, privateArtist.ID)
+	privateAlbumTrack := addListen("Private Album Track", privateAlbum.ID, start.Add(2*time.Second), publicArtist.ID)
 	albumTrack := addListen("Private Artist Album Track", artistAlbum.ID, start.Add(3*time.Second), publicArtist.ID)
 	publicTrack := addListen("Public Track", publicAlbum.ID, start.Add(4*time.Second), publicArtist.ID)
 	require.NoError(t, store.SaveTrackAliases(ctx, privateTrack.ID, []string{"Private Alias"}, "Manual"))
@@ -105,6 +122,12 @@ func TestHiddenItems(t *testing.T) {
 	setHidden(t, db.ItemTrack, privateTrack.ID, true)
 	setHidden(t, db.ItemAlbum, privateAlbum.ID, true)
 	setHidden(t, db.ItemArtist, privateArtist.ID, true)
+
+	assertHiddenMaintenanceItems(t, db.ItemArtist, false, privateArtist.ID)
+	assertHiddenMaintenanceItems(t, db.ItemAlbum, true, privateAlbum.ID)
+	assertHiddenMaintenanceItems(t, db.ItemAlbum, false, privateAlbum.ID, artistAlbum.ID)
+	assertHiddenMaintenanceItems(t, db.ItemTrack, true, privateTrack.ID)
+	assertHiddenMaintenanceItems(t, db.ItemTrack, false, privateTrack.ID, collaboration.ID, privateAlbumTrack.ID, albumTrack.ID)
 
 	require.True(t, getVisibilityJSON[models.Track](t, trackPath, true).Hidden)
 	require.True(t, getVisibilityJSON[models.Album](t, albumPath, true).Hidden)
@@ -259,12 +282,15 @@ func TestHiddenTrackMappings(t *testing.T) {
 
 	setHidden(t, db.ItemTrack, 2, true)
 	setHidden(t, db.ItemTrack, source.ID, false)
+	assertHiddenMaintenanceItems(t, db.ItemTrack, true, 2)
+	assertHiddenMaintenanceItems(t, db.ItemTrack, false, 1, 2, 3)
 	visibilityRequest(t, http.MethodGet, "/apis/web/v1/track/1", "", false, http.StatusNotFound)
 	visibilityRequest(t, http.MethodGet, "/apis/web/v1/track/2", "", false, http.StatusNotFound)
 	require.Empty(t, getVisibilityJSON[db.PaginatedResponse[models.Listen]](t, "/listens?period=all_time", false).Items)
 	require.False(t, getVisibilityJSON[handlers.NowPlayingResponse](t, "/now-playing", false).CurrentlyPlaying)
 
 	setHidden(t, db.ItemTrack, 2, false)
+	assertHiddenMaintenanceItems(t, db.ItemTrack, false)
 	require.EqualValues(t, 3, getVisibilityJSON[models.Track](t, "/track/2", false).ListenCount)
 	require.True(t, getVisibilityJSON[handlers.NowPlayingResponse](t, "/now-playing", false).CurrentlyPlaying)
 }

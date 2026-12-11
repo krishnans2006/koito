@@ -28,6 +28,14 @@ type PaginatedResponse[T any] struct {
 	CurrentPage  int32 `json:"current_page"`
 }
 
+type MaintenanceView string
+
+const (
+	MaintenanceUntagged       MaintenanceView = "untagged"
+	MaintenanceHidden         MaintenanceView = "hidden"
+	MaintenanceDirectlyHidden MaintenanceView = "directly hidden"
+)
+
 type RankedItem[T any] struct {
 	Item T     `json:"item"`
 	Rank int64 `json:"rank"`

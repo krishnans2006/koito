@@ -71,8 +71,11 @@ func bindRoutes(
 			r.Get("/search", handlers.SearchHandler(db))
 			r.Get("/summary", handlers.SummaryHandler(db))
 		})
-		r.With(middleware.Authenticate(db, middleware.AuthModeSessionCookie)).
-			Get("/maintenance/untagged/{item}", handlers.GetUntaggedItemsHandler(db))
+		r.Route("/maintenance", func(r chi.Router) {
+			r.Use(middleware.Authenticate(db, middleware.AuthModeSessionCookie))
+			r.Get("/untagged/{item}", handlers.GetMaintenanceItemsHandler(db, database.MaintenanceUntagged))
+			r.Get("/hidden/{item}", handlers.GetMaintenanceItemsHandler(db, database.MaintenanceHidden))
+		})
 
 		r.Post("/logout", handlers.LogoutHandler(db))
 		if !cfg.RateLimitDisabled() {

@@ -1,6 +1,6 @@
 package models
 
-type UntaggedItem struct {
+type MaintenanceItem struct {
 	ID               int32          `json:"id"`
 	Title            string         `json:"title"`
 	Image            ImageList      `json:"image"`

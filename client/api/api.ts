@@ -102,16 +102,20 @@ function getMappings(type: ItemType, id: number): Promise<ItemMapping[]> {
   return apiFetch<ItemMapping[]>(`/apis/web/v1/${type}/${id}/mappings`);
 }
 
-export async function getUntaggedItems(
+export async function getMaintenanceItems(
+  view: MaintenanceView,
   type: ItemType,
   page: number,
   signal: AbortSignal,
-): Promise<PaginatedResponse<UntaggedItem>> {
+  directlyHidden: boolean,
+): Promise<PaginatedResponse<MaintenanceItem>> {
+  const params = new URLSearchParams({ page: String(page), limit: "25" });
+  if (directlyHidden) params.set("direct", "true");
   const response = await fetch(
-    `/apis/web/v1/maintenance/untagged/${type}?page=${page}&limit=25`,
+    `/apis/web/v1/maintenance/${view}/${type}?${params}`,
     { signal },
   );
-  return handleJson<PaginatedResponse<UntaggedItem>>(response);
+  return handleJson<PaginatedResponse<MaintenanceItem>>(response);
 }
 
 function mapItem(type: ItemType, from: number, to: number): Promise<Response> {
@@ -428,7 +432,8 @@ export type ItemStatus = {
   orphaned?: boolean;
   no_displayed_tracks?: boolean;
 };
-export type UntaggedItem = ItemStatus & {
+export type MaintenanceView = "untagged" | "hidden";
+export type MaintenanceItem = ItemStatus & {
   id: number;
   title: string;
   image: ImageList;

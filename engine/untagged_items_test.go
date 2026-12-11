@@ -32,7 +32,7 @@ func TestUntaggedEntries(t *testing.T) {
 		return map[db.ItemType]int32{db.ItemArtist: artist.ID, db.ItemAlbum: album.ID, db.ItemTrack: track.ID}
 	}
 
-	type response = db.PaginatedResponse[models.UntaggedItem]
+	type response = db.PaginatedResponse[models.MaintenanceItem]
 	for _, item := range []db.ItemType{db.ItemArtist, db.ItemAlbum, db.ItemTrack} {
 		t.Run(string(item), func(t *testing.T) {
 			truncateTestData(t)

@@ -9,7 +9,7 @@ import (
 	"github.com/go-chi/chi/v5"
 )
 
-func GetUntaggedItemsHandler(store db.DB) http.HandlerFunc {
+func GetMaintenanceItemsHandler(store db.DB, view db.MaintenanceView) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		ctx := r.Context()
 		item := db.ItemType(chi.URLParam(r, "item"))
@@ -20,10 +20,14 @@ func GetUntaggedItemsHandler(store db.DB) http.HandlerFunc {
 			return
 		}
 
-		items, err := store.GetUntaggedItems(ctx, item, OptsFromRequest(r))
+		selectedView := view
+		if view == db.MaintenanceHidden && r.URL.Query().Get("direct") == "true" {
+			selectedView = db.MaintenanceDirectlyHidden
+		}
+		items, err := store.GetMaintenanceItems(ctx, selectedView, item, OptsFromRequest(r))
 		if err != nil {
-			logger.FromContext(ctx).Err(err).Msg("GetUntaggedItemsHandler: Failed to retrieve untagged items")
-			utils.WriteError(w, "failed to get untagged items", http.StatusInternalServerError)
+			logger.FromContext(ctx).Err(err).Str("view", string(selectedView)).Msg("GetMaintenanceItemsHandler: Failed to retrieve items")
+			utils.WriteError(w, "failed to get "+string(view)+" items", http.StatusInternalServerError)
 			return
 		}
 

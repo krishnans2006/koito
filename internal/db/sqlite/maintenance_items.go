@@ -11,7 +11,7 @@ import (
 	"github.com/google/uuid"
 )
 
-func (s *Sqlite) GetUntaggedItems(ctx context.Context, item db.ItemType, opts db.GetItemsOpts) (*db.PaginatedResponse[models.UntaggedItem], error) {
+func (s *Sqlite) GetMaintenanceItems(ctx context.Context, view db.MaintenanceView, item db.ItemType, opts db.GetItemsOpts) (*db.PaginatedResponse[models.MaintenanceItem], error) {
 	m, err := mappingFor(item)
 	if err != nil {
 		return nil, err
@@ -21,7 +21,20 @@ func (s *Sqlite) GetUntaggedItems(ctx context.Context, item db.ItemType, opts db
 	}
 
 	from := " FROM " + m.titles + " i"
-	filter := " WHERE (i.musicbrainz_id IS NULL OR i.musicbrainz_id IN ('', ?)) AND NOT " + m.hasTarget("i.id")
+	var filter string
+	var args []any
+	hidden := m.hiddenStatus(ctx, "i.id")
+	switch view {
+	case db.MaintenanceUntagged:
+		filter = " WHERE (i.musicbrainz_id IS NULL OR i.musicbrainz_id IN ('', ?)) AND NOT " + m.hasTarget("i.id")
+		args = append(args, uuid.Nil.String())
+	case db.MaintenanceHidden:
+		filter = " WHERE " + hidden
+	case db.MaintenanceDirectlyHidden:
+		filter = " WHERE i.id IN (SELECT " + m.key + " FROM " + m.directlyHidden + ")"
+	default:
+		return nil, fmt.Errorf("unsupported maintenance view %q", view)
+	}
 	image, albumTitle, variousArtists := "i.image", "''", "0"
 	listenItemID, listenJoin := "l.track_id", ""
 	switch item {
@@ -39,16 +52,16 @@ func (s *Sqlite) GetUntaggedItems(ctx context.Context, item db.ItemType, opts db
 	}
 
 	// Count and paginate over the same snapshot so the last page can be
-	// adjusted when tagging or mapping removes its last entry.
+	// adjusted when a maintenance action removes its last entry.
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
-		return nil, fmt.Errorf("GetUntaggedItems: %w", err)
+		return nil, fmt.Errorf("GetMaintenanceItems: %w", err)
 	}
 	defer tx.Rollback()
 
 	var totalCount int64
-	if err := tx.QueryRowContext(ctx, "SELECT COUNT(*) FROM "+m.titles+" i"+filter, uuid.Nil.String()).Scan(&totalCount); err != nil {
-		return nil, fmt.Errorf("GetUntaggedItems: count: %w", err)
+	if err := tx.QueryRowContext(ctx, "SELECT COUNT(*) FROM "+m.titles+" i"+filter, args...).Scan(&totalCount); err != nil {
+		return nil, fmt.Errorf("GetMaintenanceItems: count: %w", err)
 	}
 	lastPage := max(1, int((totalCount+int64(opts.Limit)-1)/int64(opts.Limit)))
 	page := max(1, min(opts.Page, lastPage))
@@ -61,31 +74,31 @@ func (s *Sqlite) GetUntaggedItems(ctx context.Context, item db.ItemType, opts db
 			GROUP BY `+listenItemID+`
 		)
 		SELECT i.id, i.`+m.title+`, `+image+`, `+albumTitle+`, `+variousArtists+`,
-		       `+m.hasSources("i.id")+`, `+m.hiddenStatus(ctx, "i.id")+
+		       `+m.hasSources("i.id")+`, `+hidden+`, `+m.hasTarget("i.id")+
 		from+" LEFT JOIN play_counts plays ON plays.item_id = i.id"+filter+`
 		ORDER BY COALESCE(plays.listen_count, 0) DESC, i.`+m.title+` COLLATE NOCASE, i.id
-		LIMIT ? OFFSET ?`, uuid.Nil.String(), opts.Limit, offset)
+		LIMIT ? OFFSET ?`, append(args, opts.Limit, offset)...)
 	if err != nil {
-		return nil, fmt.Errorf("GetUntaggedItems: %w", err)
+		return nil, fmt.Errorf("GetMaintenanceItems: %w", err)
 	}
 	defer rows.Close()
 
-	items := make([]models.UntaggedItem, 0, opts.Limit)
+	items := make([]models.MaintenanceItem, 0, opts.Limit)
 	for rows.Next() {
-		var entry models.UntaggedItem
+		var entry models.MaintenanceItem
 		var imageID sql.NullString
 		if err := rows.Scan(&entry.ID, &entry.Title, &imageID, &entry.AlbumTitle, &entry.VariousArtists,
-			&entry.HasMappedSources, &entry.HiddenFromGuests); err != nil {
-			return nil, fmt.Errorf("GetUntaggedItems: %w", err)
+			&entry.HasMappedSources, &entry.HiddenFromGuests, &entry.Mapped); err != nil {
+			return nil, fmt.Errorf("GetMaintenanceItems: %w", err)
 		}
 		entry.Image = catalog.BuildImageList(parseNullableUUID(imageID))
 		items = append(items, entry)
 	}
 	if err := rows.Err(); err != nil {
-		return nil, fmt.Errorf("GetUntaggedItems: %w", err)
+		return nil, fmt.Errorf("GetMaintenanceItems: %w", err)
 	}
 	if err := tx.Commit(); err != nil {
-		return nil, fmt.Errorf("GetUntaggedItems: %w", err)
+		return nil, fmt.Errorf("GetMaintenanceItems: %w", err)
 	}
 
 	for i := range items {
@@ -96,10 +109,10 @@ func (s *Sqlite) GetUntaggedItems(ctx context.Context, item db.ItemType, opts db
 			items[i].Artists, err = s.artistsForTrack(ctx, items[i].ID)
 		}
 		if err != nil {
-			return nil, fmt.Errorf("GetUntaggedItems: artist credits: %w", err)
+			return nil, fmt.Errorf("GetMaintenanceItems: artist credits: %w", err)
 		}
 	}
-	return &db.PaginatedResponse[models.UntaggedItem]{
+	return &db.PaginatedResponse[models.MaintenanceItem]{
 		Items:        items,
 		TotalCount:   totalCount,
 		ItemsPerPage: int32(opts.Limit),

@@ -213,15 +213,16 @@ button.large-button[disabled]:hover {
   background: var(--color-bg);
 }
 
-button.period-selector {
+.period-selector {
   color: var(--color-fg-secondary);
 }
 button.period-selector:disabled,
 button.period-selector[disabled]:hover,
-button.period-selector[aria-selected="true"] {
+button.period-selector[aria-selected="true"],
+a.period-selector[aria-current="page"] {
   color: var(--color-fg);
 }
-button.period-selector:hover {
+.period-selector:hover {
   color: var(--color-fg);
 }
 
