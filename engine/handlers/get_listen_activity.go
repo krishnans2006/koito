@@ -86,15 +86,10 @@ func GetListenActivityHandler(store db.ListenStore) func(w http.ResponseWriter, 
 			Range:    _range,
 			Month:    month,
 			Year:     year,
-			Timezone: parseTZ(r),
+			Timezone: activityTimezone(parseTZ(r)),
 			AlbumID:  int32(albumId),
 			ArtistID: int32(artistId),
 			TrackID:  int32(trackId),
-		}
-
-		if strings.ToLower(opts.Timezone.String()) == "local" {
-			opts.Timezone, _ = time.LoadLocation("UTC")
-			l.Warn().Msg("GetListenActivityHandler: Timezone is unset, using UTC")
 		}
 
 		l.Debug().Msgf("GetListenActivityHandler: Retrieving listen activity with options: %+v", opts)
@@ -158,7 +153,7 @@ func processActivity(
 func normalizeToStep(t time.Time, step db.StepInterval) time.Time {
 	switch step {
 	case db.StepDay:
-		return time.Date(t.Year(), t.Month(), t.Day(), 0, 0, 0, 0, t.Location())
+		return db.LocalDayStart(t, t.Location())
 
 	case db.StepWeek:
 		weekday := int(t.Weekday())
@@ -179,7 +174,8 @@ func normalizeToStep(t time.Time, step db.StepInterval) time.Time {
 func addStep(t time.Time, step db.StepInterval) time.Time {
 	switch step {
 	case db.StepDay:
-		return t.AddDate(0, 0, 1)
+		tomorrow := time.Date(t.Year(), t.Month(), t.Day()+1, 0, 0, 0, 0, time.UTC)
+		return db.LocalDayStart(tomorrow, t.Location())
 	case db.StepWeek:
 		return t.AddDate(0, 0, 7)
 	case db.StepMonth:

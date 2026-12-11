@@ -59,10 +59,30 @@ func (s *Sqlite) GetListensPaginated(ctx context.Context, opts db.GetItemsOpts) 
 		opts.Limit = defaultItemsPerPage
 	}
 	offset := (opts.Page - 1) * opts.Limit
-	t1, t2 := db.TimeframeToTimeRange(opts.Timeframe)
 
+	where := " WHERE l.listened_at BETWEEN ? AND ?"
+	order := "DESC"
+	var args []any
+	if opts.ListenDate != nil {
+		order = "ASC"
+		date := *opts.ListenDate
+		loc := opts.Timeframe.Timezone
+		if loc == nil {
+			loc = time.UTC
+		}
+		// Every IANA offset is less than one day. Use an indexed time range
+		// around the date, then match its exact local date across transitions.
+		start := date.Add(-24 * time.Hour).In(loc)
+		end := date.Add(48*time.Hour - time.Second).In(loc)
+		dateSQL, dateArgs := listenDateSQL(start, end)
+		where += " AND " + dateSQL + " = ?"
+		args = append([]any{start.Unix(), end.Unix()}, dateArgs...)
+		args = append(args, date.Format(time.DateOnly))
+	} else {
+		start, end := db.TimeframeToTimeRange(opts.Timeframe)
+		args = []any{start.Unix(), end.Unix()}
+	}
 	var join, filter string
-	args := []any{t1.Unix(), t2.Unix()}
 	switch {
 	case opts.TrackID > 0:
 		filter = " AND l.track_id = " + trackMapping.boundID(ctx, true)
@@ -75,7 +95,7 @@ func (s *Sqlite) GetListensPaginated(ctx context.Context, opts db.GetItemsOpts) 
 		filter = " AND l.track_id IN " + mappedArtistTrackIDs(ctx)
 		args = append(args, sql.Named("artist_id", opts.ArtistID))
 	}
-	where := " WHERE l.listened_at BETWEEN ? AND ?" + filter
+	where += filter
 
 	var count int64
 	if err := s.db.QueryRowContext(ctx,
@@ -86,7 +106,7 @@ func (s *Sqlite) GetListensPaginated(ctx context.Context, opts db.GetItemsOpts) 
 		SELECT l.listened_at, l.track_id, l.original_track_id, t.title, `+trackMapping.hiddenStatus(ctx, "l.original_track_id")+`
 		FROM `+mappedListens(ctx)+` l
 		JOIN tracks_with_title t ON l.track_id = t.id`+join+where+`
-		ORDER BY l.listened_at DESC, l.original_track_id LIMIT ? OFFSET ?`,
+		ORDER BY l.listened_at `+order+`, l.original_track_id LIMIT ? OFFSET ?`,
 		append(args, opts.Limit, offset)...,
 	)
 	if err != nil {

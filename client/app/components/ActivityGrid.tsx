@@ -5,9 +5,16 @@ import {
   ChevronRight,
   ChevronUp,
 } from "lucide-react";
-import { useLayoutEffect, useRef, useState, type CSSProperties } from "react";
+import {
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  type CSSProperties,
+} from "react";
 import { apiFetch, type ListenActivityResponse } from "api/api";
 import { useAppContext } from "~/providers/AppProvider";
+import DailyListensModal from "./modals/DailyListensModal";
 import CardHeader from "./primitives/CardHeader";
 
 interface Props {
@@ -26,11 +33,20 @@ const YEAR_BUTTON_HEIGHT = 28;
 const ARROW_BUTTON_WIDTH = 28;
 const YEAR_GAP = 4;
 const WEEKDAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
+const ARROW_DAYS: Record<string, number> = {
+  ArrowUp: -1,
+  ArrowDown: 1,
+  ArrowLeft: -7,
+  ArrowRight: 7,
+};
 const dateFormat = new Intl.DateTimeFormat(undefined, { timeZone: "UTC" });
 
-// Use UTC for calendar arithmetic, starting from the local date.
-function calendarDay(date: Date) {
-  return Date.UTC(date.getFullYear(), date.getMonth(), date.getDate());
+// Use UTC for calendar arithmetic, starting from the activity timezone's date.
+function calendarDay(date: Date, formatter: Intl.DateTimeFormat) {
+  const parts = Object.fromEntries(
+    formatter.formatToParts(date).map(({ type, value }) => [type, Number(value)]),
+  );
+  return Date.UTC(parts.year, parts.month - 1, parts.day);
 }
 
 function blendAmount(listens: number, target: number) {
@@ -44,13 +60,15 @@ export default function ActivityGrid({
   firstListen,
   paginateYears = false,
 }: Props) {
-  const { firstActivity } = useAppContext();
+  const { firstActivity, timeZone, user } = useAppContext();
   const sectionRef = useRef<HTMLElement>(null);
   const [selectorWidth, setSelectorWidth] = useState<number | null>(null);
   const [chartHeight, setChartHeight] = useState(0);
   const horizontalYears = selectorWidth !== null;
   const [year, setYear] = useState<number | null>(null);
   const [yearPage, setYearPage] = useState(0);
+  const [focusedDay, setFocusedDay] = useState<number | null>(null);
+  const [selectedDay, setSelectedDay] = useState<number | null>(null);
   const [hover, setHover] = useState<{
     label: string;
     x: number;
@@ -77,15 +95,26 @@ export default function ActivityGrid({
     return () => observer.disconnect();
   }, [paginateYears]);
 
-  const now = new Date();
-  const currentYear = now.getFullYear();
-  const today = calendarDay(now);
+  const calendarFormat = useMemo(
+    () =>
+      new Intl.DateTimeFormat("en-US", {
+        timeZone,
+        year: "numeric",
+        month: "numeric",
+        day: "numeric",
+      }),
+    [timeZone],
+  );
+  const today = calendarDay(new Date(), calendarFormat);
+  const currentYear = new Date(today).getUTCFullYear();
   let firstPlay = firstActivity;
   if (artistId || albumId || trackId) {
     firstPlay =
       firstListen === undefined ? undefined : new Date(firstListen * 1000);
   }
-  const firstYear = firstPlay?.getFullYear() ?? currentYear;
+  const firstYear = firstPlay
+    ? new Date(calendarDay(firstPlay, calendarFormat)).getUTCFullYear()
+    : currentYear;
   const years = Array.from(
     { length: Math.max(1, currentYear - firstYear + 1) },
     (_, index) => currentYear - index,
@@ -150,17 +179,25 @@ export default function ActivityGrid({
         )
       : Date.UTC(year, 0, 1);
   const end = year === null ? tomorrow.getTime() : Date.UTC(year + 1, 0, 1);
+  const lastDay = Math.min(today, end - DAY_MS);
+  const tabDay =
+    focusedDay !== null && focusedDay >= start && focusedDay <= lastDay
+      ? focusedDay
+      : lastDay;
 
-  const args = {
-    step: "day",
-    range: year === null ? (end - start) / DAY_MS : undefined,
-    year: year ?? undefined,
+  const scope = {
     artist_id: artistId || undefined,
     album_id: albumId || undefined,
     track_id: trackId || undefined,
   };
+  const args = {
+    ...scope,
+    step: "day",
+    range: year === null ? (end - start) / DAY_MS : undefined,
+    year: year ?? undefined,
+  };
   const { isPending, isError, data, error } = useQuery({
-    queryKey: ["listen-activity", args, end],
+    queryKey: ["listen-activity", args, end, timeZone, user?.id],
     queryFn: () =>
       apiFetch<ListenActivityResponse>("/apis/web/v1/listen-activity", args),
   });
@@ -175,7 +212,7 @@ export default function ActivityGrid({
 
   const listenMap = new Map(
     data?.activity?.map(({ start_time, listens }) => [
-      calendarDay(new Date(start_time)),
+      Date.parse(start_time.slice(0, 10)),
       listens,
     ]),
   );
@@ -247,6 +284,18 @@ export default function ActivityGrid({
                   );
                 }}
                 onPointerLeave={() => setHover(null)}
+                onKeyDown={(event) => {
+                  const move = ARROW_DAYS[event.key];
+                  if (!move || !(event.target instanceof HTMLButtonElement)) {
+                    return;
+                  }
+                  event.preventDefault();
+                  const nextDay =
+                    Number(event.target.dataset.day) + move * DAY_MS;
+                  event.currentTarget
+                    .querySelector<HTMLButtonElement>(`[data-day="${nextDay}"]`)
+                    ?.focus();
+                }}
               >
                 {Array.from({ length: weekCount * 7 }, (_, index) => {
                   const day = gridStart + index * DAY_MS;
@@ -265,17 +314,37 @@ export default function ActivityGrid({
                   const listens = listenMap.get(day) ?? 0;
                   const detail = `${dateFormat.format(day)} · ${listens} ${listens === 1 ? "play" : "plays"}`;
                   return (
-                    <div
+                    <button
                       key={day}
-                      role="img"
+                      type="button"
+                      data-day={day}
+                      tabIndex={day === tabDay ? 0 : -1}
                       aria-label={detail}
-                      className={`${CELL_HEIGHT} rounded-[2px] ${
-                        listens > 0
-                          ? "bg-(--color-primary)"
-                          : "ring-1 ring-inset ring-(--color-bg-tertiary)"
+                      aria-haspopup="dialog"
+                      className={`${CELL_HEIGHT} rounded-[2px] hover:outline hover:outline-(--color-primary) focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-(--color-primary) ${
+                        listens === 0
+                          ? "ring-1 ring-inset ring-(--color-bg-tertiary)"
+                          : ""
                       }`}
                       style={{
-                        opacity: listens > 0 ? blendAmount(listens, target) : 1,
+                        backgroundColor:
+                          listens > 0
+                            ? `color-mix(in srgb, var(--color-primary) ${blendAmount(listens, target) * 100}%, transparent)`
+                            : undefined,
+                      }}
+                      onFocus={(event) => {
+                        setFocusedDay(day);
+                        if (event.currentTarget.matches(":focus-visible")) {
+                          const rect =
+                            event.currentTarget.getBoundingClientRect();
+                          setHover({ label: detail, x: rect.right, y: rect.top });
+                        }
+                      }}
+                      onBlur={() => setHover(null)}
+                      onClick={(event) => {
+                        event.currentTarget.focus({ preventScroll: true });
+                        setHover(null);
+                        setSelectedDay(day);
                       }}
                     />
                   );
@@ -380,6 +449,13 @@ export default function ActivityGrid({
           </button>
         )}
       </div>
+      {selectedDay !== null && (
+        <DailyListensModal
+          day={selectedDay}
+          scope={scope}
+          onClose={() => setSelectedDay(null)}
+        />
+      )}
     </section>
   );
 }

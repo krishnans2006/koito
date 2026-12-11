@@ -541,7 +541,7 @@ type Ranked<T> = {
   rank: number;
 };
 type ListenActivityItem = {
-  start_time: Date;
+  start_time: string;
   listens: number;
 };
 type ListenActivityResponse = {
@@ -590,6 +590,7 @@ type ApiError = {
 };
 type Config = {
   default_theme: string;
+  timezone: string;
 };
 type NowPlaying = {
   currently_playing: boolean;
