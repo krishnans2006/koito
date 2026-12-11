@@ -106,21 +106,21 @@ export default function LastPlays(props: Props) {
   }
 
   const listens = items ?? data.items;
+  const nowPlaying = showNP();
 
   return (
     <div className={`text-[13px] sm:text-[15px] ${sizeClasses}`}>
       <CardHeader to={`/listens?period=all_time${params}`}>{header}</CardHeader>
-      {listens.length < 1 && "Nothing to show"}
-      {listens.length < 1 ? (
-        "Nothing to show"
-      ) : (
+      {listens.length > 0 || nowPlaying ? (
         <ListensTable
           listens={listens}
           npData={npData}
-          showNP={showNP()}
+          showNP={nowPlaying}
           hideArtists={props.hideArtists}
           onDelete={handleDelete}
         />
+      ) : (
+        "Nothing to show"
       )}
       {props.showSeeMore && data.has_next_page && (
         <div className="flex items-center w-full mt-2">

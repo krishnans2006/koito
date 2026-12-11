@@ -20,6 +20,7 @@ import (
 	"github.com/gabehf/koito/internal/cfg"
 	"github.com/gabehf/koito/internal/db"
 	"github.com/gabehf/koito/internal/db/sqlite"
+	"github.com/gabehf/koito/internal/memkv"
 	"github.com/gabehf/koito/internal/models"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -1200,15 +1201,15 @@ func TestManualListen(t *testing.T) {
 
 func TestNowPlaying(t *testing.T) {
 	truncateTestData(t)
-	t.Run("Submit Listens", doSubmitListens)
+	memkv.Store.Delete("1")
+	t.Cleanup(func() {
+		memkv.Store.Delete("1")
+		truncateTestData(t)
+	})
+	login(t)
+	getApiKey(t, session)
 
-	// no playing
-	resp, err := http.DefaultClient.Get(host() + "/apis/web/v1/now-playing")
-	require.NoError(t, err)
-	assert.Equal(t, http.StatusOK, resp.StatusCode)
-	var result handlers.NowPlayingResponse
-	require.NoError(t, json.NewDecoder(resp.Body).Decode(&result))
-	require.False(t, result.CurrentlyPlaying)
+	require.False(t, getVisibilityJSON[handlers.NowPlayingResponse](t, "/now-playing", true).CurrentlyPlaying)
 
 	body := `{
 		"listen_type": "playing_now",
@@ -1240,17 +1241,22 @@ func TestNowPlaying(t *testing.T) {
 	req, err := http.NewRequest("POST", host()+"/apis/listenbrainz/1/submit-listens", strings.NewReader(body))
 	require.NoError(t, err)
 	req.Header.Add("Authorization", fmt.Sprintf("Token %s", apikey))
-	resp, err = http.DefaultClient.Do(req)
+	resp, err := http.DefaultClient.Do(req)
 	require.NoError(t, err)
+	defer resp.Body.Close()
+	require.Equal(t, http.StatusOK, resp.StatusCode)
 	respBytes, err := io.ReadAll(resp.Body)
 	require.NoError(t, err)
 	assert.Equal(t, `{"status": "ok"}`, string(respBytes))
 
-	// yes playing
-	resp, err = http.DefaultClient.Get(host() + "/apis/web/v1/now-playing")
-	require.NoError(t, err)
-	assert.Equal(t, http.StatusOK, resp.StatusCode)
-	require.NoError(t, json.NewDecoder(resp.Body).Decode(&result))
+	result := getVisibilityJSON[handlers.NowPlayingResponse](t, "/now-playing", true)
 	require.True(t, result.CurrentlyPlaying)
 	require.Equal(t, "花の塔", result.Track.Title)
+	require.Zero(t, result.Track.ListenCount)
+	require.False(t, result.Track.Orphaned)
+
+	trackPath := fmt.Sprintf("/track/%d", result.Track.ID)
+	require.False(t, getVisibilityJSON[models.Track](t, trackPath, true).Orphaned)
+	memkv.Store.Delete("1")
+	require.True(t, getVisibilityJSON[models.Track](t, trackPath, true).Orphaned)
 }

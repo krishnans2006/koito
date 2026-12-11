@@ -6,6 +6,7 @@ import (
 
 	"github.com/gabehf/koito/internal/db"
 	"github.com/gabehf/koito/internal/logger"
+	"github.com/gabehf/koito/internal/memkv"
 	"github.com/gabehf/koito/internal/utils"
 )
 
@@ -30,6 +31,11 @@ func GetTrackHandler(store db.TrackStore) func(w http.ResponseWriter, r *http.Re
 			l.Err(err).Msgf("GetTrackHandler: Failed to retrieve track with ID %d", id)
 			utils.WriteError(w, "track with specified id could not be found", http.StatusNotFound)
 			return
+		}
+
+		if track.Orphaned {
+			playingID, _ := memkv.Store.Get(nowPlayingUserKey)
+			track.Orphaned = playingID != track.ID
 		}
 
 		l.Debug().Msgf("GetTrackHandler: Successfully retrieved track with ID %d", id)

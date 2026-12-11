@@ -11,6 +11,9 @@ import (
 	"github.com/gabehf/koito/internal/utils"
 )
 
+// Koito currently supports a single user.
+const nowPlayingUserKey = "1"
+
 type NowPlayingResponse struct {
 	CurrentlyPlaying bool         `json:"currently_playing"`
 	Track            models.Track `json:"track"`
@@ -23,8 +26,7 @@ func NowPlayingHandler(store db.TrackStore) http.HandlerFunc {
 
 		l.Debug().Msg("NowPlayingHandler: Got request")
 
-		// Hardcoded user id as 1. Not great but it works until (if) multi-user is supported.
-		if trackIdI, ok := memkv.Store.Get("1"); !ok {
+		if trackIdI, ok := memkv.Store.Get(nowPlayingUserKey); !ok {
 			utils.WriteJSON(w, http.StatusOK, NowPlayingResponse{CurrentlyPlaying: false})
 		} else if trackId, ok := trackIdI.(int32); !ok {
 			l.Debug().Msg("NowPlayingHandler: Failed type assertion for trackIdI")
@@ -37,6 +39,8 @@ func NowPlayingHandler(store db.TrackStore) http.HandlerFunc {
 				l.Error().Err(err).Msg("NowPlayingHandler: Failed to get track from database")
 				utils.WriteError(w, "failed to fetch currently playing track from database", http.StatusInternalServerError)
 			} else {
+				// A track can be playing before its first listen is saved.
+				track.Orphaned = false
 				utils.WriteJSON(w, http.StatusOK, NowPlayingResponse{CurrentlyPlaying: true, Track: *track})
 			}
 		}
