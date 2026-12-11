@@ -92,6 +92,15 @@ func TestUntaggedEntries(t *testing.T) {
 			require.Len(t, leastPlayed.Items, 1)
 			require.Equal(t, editable, leastPlayed.Items[0].ID)
 
+			if item != db.ItemTrack {
+				// The displayed track's own album and credits take precedence
+				// over the original recording's parent mappings.
+				require.NoError(t, store.MapItem(ctx, db.ItemTrack, source[db.ItemTrack], editableItems[db.ItemTrack]))
+				mostPlayed := getVisibilityJSON[response](t, path+"?limit=1", true)
+				require.Len(t, mostPlayed.Items, 1)
+				require.Equal(t, editable, mostPlayed.Items[0].ID)
+			}
+
 			editPath := fmt.Sprintf("/apis/web/v1/%s/%d", item, primary)
 			visibilityRequest(t, http.MethodPatch, editPath, fmt.Sprintf(`{"mbid":"%s"}`, uuid.Nil), true, http.StatusBadRequest)
 			visibilityRequest(t, http.MethodPatch, editPath, fmt.Sprintf(`{"mbid":"%s"}`, uuid.New()), true, http.StatusNoContent)

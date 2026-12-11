@@ -36,15 +36,13 @@ func (s *Sqlite) GetMaintenanceItems(ctx context.Context, view db.MaintenanceVie
 		return nil, fmt.Errorf("unsupported maintenance view %q", view)
 	}
 	image, albumTitle, variousArtists := "i.image", "''", "0"
-	listenItemID, listenJoin := "l.track_id", ""
+	trackIDs := "SELECT i.id AS id"
 	switch item {
 	case db.ItemArtist:
-		listenItemID = "at.artist_id"
-		listenJoin = " JOIN mapped_artist_tracks at ON at.track_id = l.track_id"
+		trackIDs = "SELECT DISTINCT track_id AS id FROM artist_tracks WHERE artist_id IN " + m.groupIDs("i.id")
 	case db.ItemAlbum:
 		variousArtists = "i.various_artists"
-		listenItemID = "t.release_id"
-		listenJoin = " JOIN mapped_tracks t ON t.id = l.track_id"
+		trackIDs = "SELECT id FROM tracks WHERE release_id IN " + m.groupIDs("i.id")
 	case db.ItemTrack:
 		from += ` JOIN mapped_tracks t ON t.id = i.id
 		          LEFT JOIN releases_with_title r ON r.id = t.release_id`
@@ -67,16 +65,23 @@ func (s *Sqlite) GetMaintenanceItems(ctx context.Context, view db.MaintenanceVie
 	page := max(1, min(opts.Page, lastPage))
 	offset := int64(page-1) * int64(opts.Limit)
 
-	rows, err := tx.QueryContext(ctx, `
-		WITH play_counts AS (
-			SELECT `+listenItemID+` AS item_id, COUNT(*) AS listen_count
-			FROM `+mappedListens(ctx)+` l`+listenJoin+`
-			GROUP BY `+listenItemID+`
+	// Count only the filtered items' plays, using the listen index for both
+	// their displayed tracks and the original recordings mapped into them.
+	playCount := `CASE WHEN NOT ` + m.hasTarget("i.id") + ` THEN (
+		WITH displayed_tracks AS (
+			SELECT t.id FROM (` + trackIDs + `) t WHERE NOT ` + trackMapping.hasTarget("t.id") + `
 		)
+		SELECT COUNT(*) FROM listens l WHERE l.track_id IN (
+			SELECT id FROM displayed_tracks
+			UNION ALL
+			SELECT tm.track_id FROM displayed_tracks t JOIN track_mappings tm ON tm.primary_track_id = t.id
+		)` + guestFilter(ctx, trackMapping.visible("l.track_id")) + `
+	) ELSE 0 END`
+	rows, err := tx.QueryContext(ctx, `
 		SELECT i.id, i.`+m.title+`, `+image+`, `+albumTitle+`, `+variousArtists+`,
 		       `+m.hasSources("i.id")+`, `+hidden+`, `+m.hasTarget("i.id")+
-		from+" LEFT JOIN play_counts plays ON plays.item_id = i.id"+filter+`
-		ORDER BY COALESCE(plays.listen_count, 0) DESC, i.`+m.title+` COLLATE NOCASE, i.id
+		from+filter+`
+		ORDER BY `+playCount+` DESC, i.`+m.title+` COLLATE NOCASE, i.id
 		LIMIT ? OFFSET ?`, append(args, opts.Limit, offset)...)
 	if err != nil {
 		return nil, fmt.Errorf("GetMaintenanceItems: %w", err)
