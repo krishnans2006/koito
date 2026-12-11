@@ -1,6 +1,6 @@
 import { useEffect, useState, type FormEvent } from "react";
 import { createPrimaryItem, type ItemType, type PrimaryItemMetadata } from "api/api";
-import MappingImpactSummary, { useMappingPreview } from "./MappingImpactSummary";
+import MappingImpactSummary, { mappingGroupSuffix, useMappingPreview } from "./MappingImpactSummary";
 
 const inputClass = "fg bg rounded p-2 w-full";
 
@@ -10,20 +10,26 @@ export default function CreatePrimaryItemForm({
   title,
   onCancel,
   onClose,
+  onSuccess,
 }: {
   type: ItemType;
   sourceId: number;
   title: string;
   onCancel: () => void;
   onClose: () => void;
+  onSuccess?: () => void;
 }) {
   const [artistFields, setArtistFields] = useState(1);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string>();
-  const [metadata, setMetadata] = useState<PrimaryItemMetadata>();
-  const [previewMetadata, setPreviewMetadata] = useState<PrimaryItemMetadata>();
+  const [metadata, setMetadata] = useState<PrimaryItemMetadata | undefined>(
+    type === "track" ? { name: title } : undefined,
+  );
+  const [previewMetadata, setPreviewMetadata] = useState(metadata);
   const preview = useMappingPreview(type, sourceId, previewMetadata);
   const previewPending = metadata !== previewMetadata;
+  const canSubmit = !saving && !previewPending && !preview.isFetching && preview.isSuccess;
+  const groupSuffix = mappingGroupSuffix(type, preview.data?.source_count);
 
   useEffect(() => {
     const timer = setTimeout(() => setPreviewMetadata(metadata), 250);
@@ -47,12 +53,14 @@ export default function CreatePrimaryItemForm({
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (previewPending || preview.isFetching) return;
+    if (!canSubmit) return;
     setError(undefined);
     setSaving(true);
     try {
       const { ids } = await createPrimaryItem(type, sourceId, readMetadata(event.currentTarget));
-      if (type === "artist") {
+      if (onSuccess) {
+        onSuccess();
+      } else if (type === "artist") {
         window.location.reload();
       } else {
         window.location.assign(`/${type}/${ids[0]}`);
@@ -67,9 +75,9 @@ export default function CreatePrimaryItemForm({
     <form
       onSubmit={submit}
       onChange={(event) => {
-        if (type === "track") return;
         const values = readMetadata(event.currentTarget);
-        setMetadata(values.name || values.mbid || values.artists?.length ? values : undefined);
+        const hasTarget = type === "artist" ? values.artists?.length : values.name || values.mbid;
+        setMetadata(hasTarget ? values : undefined);
       }}
       className="flex flex-col gap-3"
     >
@@ -127,11 +135,19 @@ export default function CreatePrimaryItemForm({
           </button>
         </fieldset>
       )}
-      {previewPending
-        ? <p role="status">Checking mapping impact…</p>
-        : <MappingImpactSummary preview={preview} onClose={onClose} />}
+      {previewPending ? <p role="status">Checking mapping impact…</p> : (
+        <>
+          {groupSuffix && !preview.isFetching && preview.isSuccess && (
+            <p role="status">
+              This will map <strong>{title}</strong>{groupSuffix} to{" "}
+              <strong>{preview.data.target_titles?.join(", ")}</strong>.
+            </p>
+          )}
+          <MappingImpactSummary preview={preview} onClose={onClose} />
+        </>
+      )}
       <div className="flex items-center gap-3">
-        <button type="submit" className="large-button" disabled={saving || previewPending || preview.isFetching}>
+        <button type="submit" className="large-button" disabled={!canSubmit}>
           {saving ? "Saving…" : "Create and map"}
         </button>
         <button type="button" className="underline" disabled={saving} onClick={onCancel}>

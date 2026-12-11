@@ -28,6 +28,23 @@ type PaginatedResponse[T any] struct {
 	CurrentPage  int32 `json:"current_page"`
 }
 
+type MaintenanceView string
+
+const (
+	MaintenanceUntagged       MaintenanceView = "untagged"
+	MaintenanceHidden         MaintenanceView = "hidden"
+	MaintenanceDirectlyHidden MaintenanceView = "directly hidden"
+)
+
+type MaintenanceMappingGroup struct {
+	ID             int32                `json:"id"`
+	Title          string               `json:"title"`
+	Status         models.ItemStatus    `json:"status"`
+	Sources        []models.ItemMapping `json:"sources"`
+	AlbumMapping   *models.ItemMapping  `json:"album_mapping,omitempty"`
+	ArtistMappings []models.ItemMapping `json:"artist_mappings,omitempty"`
+}
+
 type RankedItem[T any] struct {
 	Item T     `json:"item"`
 	Rank int64 `json:"rank"`

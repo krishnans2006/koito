@@ -11,6 +11,10 @@ export function useMappingPreview(type: ItemType, sourceId: number, request?: Ma
   });
 }
 
+export function mappingGroupSuffix(type: ItemType, count = 0) {
+  return count > 0 ? ` and ${count.toLocaleString()} other ${type}${count === 1 ? "" : "s"}` : "";
+}
+
 export default function MappingImpactSummary({
   preview,
   onClose,

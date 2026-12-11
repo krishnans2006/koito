@@ -102,6 +102,37 @@ function getMappings(type: ItemType, id: number): Promise<ItemMapping[]> {
   return apiFetch<ItemMapping[]>(`/apis/web/v1/${type}/${id}/mappings`);
 }
 
+export async function getMaintenanceItems(
+  view: MaintenanceView,
+  type: ItemType,
+  page: number,
+  signal: AbortSignal,
+  directlyHidden: boolean,
+): Promise<PaginatedResponse<MaintenanceItem>> {
+  const params = new URLSearchParams({ page: String(page), limit: "25" });
+  if (directlyHidden) params.set("direct", "true");
+  const response = await fetch(
+    `/apis/web/v1/maintenance/${view}/${type}?${params}`,
+    { signal },
+  );
+  return handleJson<PaginatedResponse<MaintenanceItem>>(response);
+}
+
+export async function getMaintenanceMappings(
+  type: ItemType,
+  page: number,
+  includeParents: boolean,
+  signal: AbortSignal,
+): Promise<PaginatedResponse<MaintenanceMappingGroup>> {
+  const params = new URLSearchParams({ page: String(page), limit: "25" });
+  if (includeParents) params.set("parents", "true");
+  const response = await fetch(
+    `/apis/web/v1/maintenance/mapped/${type}?${params}`,
+    { signal },
+  );
+  return handleJson<PaginatedResponse<MaintenanceMappingGroup>>(response);
+}
+
 function mapItem(type: ItemType, from: number, to: number): Promise<Response> {
   return fetch(`/apis/web/v1/${type}/${to}/mappings`, {
     method: "POST",
@@ -121,6 +152,8 @@ export type MappingPreviewRequest = PrimaryItemMetadata & { primary_id?: number 
 export type MappingImpact = {
   track_count: number;
   listen_count: number;
+  source_count: number;
+  target_titles?: string[];
   mapped_away: { id: number; title: string; primary_id: number; primary_title: string }[];
 };
 
@@ -413,6 +446,24 @@ export type ItemStatus = {
   hidden_from_guests?: boolean;
   orphaned?: boolean;
   no_displayed_tracks?: boolean;
+};
+export type MaintenanceView = "untagged" | "hidden";
+export type MaintenanceMappingGroup = {
+  id: number;
+  title: string;
+  status: ItemStatus;
+  sources: ItemMapping[];
+  album_mapping?: ItemMapping;
+  artist_mappings?: ItemMapping[];
+};
+export type MaintenanceItem = ItemStatus & {
+  id: number;
+  title: string;
+  image: ImageList;
+  artists?: SimpleArtists[];
+  album_title?: string;
+  is_various_artists?: boolean;
+  has_mapped_sources?: boolean;
 };
 type ItemMapping = {
   item_id: number;

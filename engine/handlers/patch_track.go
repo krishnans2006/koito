@@ -112,7 +112,7 @@ func UpdateTrackHandler(store db.TrackStore) http.HandlerFunc {
 
 		if body.MBID != nil {
 			mbid, err := uuid.Parse(*body.MBID)
-			if err != nil {
+			if err != nil || mbid == uuid.Nil {
 				l.Debug().Msg("UpdateTrackHandler: Provided MusicBrainz ID is invalid")
 				utils.WriteError(w, "provided musicbrainz id is invalid", http.StatusBadRequest)
 				return

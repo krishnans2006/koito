@@ -10,9 +10,11 @@ type ItemMapping struct {
 }
 
 type MappingImpact struct {
-	TrackCount  int64             `json:"track_count"`
-	ListenCount int64             `json:"listen_count"`
-	MappedAway  []MappedAwayTrack `json:"mapped_away"`
+	TrackCount   int64             `json:"track_count"`
+	ListenCount  int64             `json:"listen_count"`
+	SourceCount  int64             `json:"source_count"`
+	TargetTitles []string          `json:"target_titles,omitempty"`
+	MappedAway   []MappedAwayTrack `json:"mapped_away"`
 }
 
 type MappedAwayTrack struct {

@@ -71,6 +71,13 @@ func bindRoutes(
 			r.Get("/search", handlers.SearchHandler(db))
 			r.Get("/summary", handlers.SummaryHandler(db))
 		})
+		r.Route("/maintenance", func(r chi.Router) {
+			r.Use(middleware.Authenticate(db, middleware.AuthModeSessionCookie))
+			r.Get("/untagged/{item}", handlers.GetMaintenanceItemsHandler(db, database.MaintenanceUntagged))
+			r.Get("/hidden/{item}", handlers.GetMaintenanceItemsHandler(db, database.MaintenanceHidden))
+			r.Get("/mapped/{item}", handlers.GetMaintenanceMappingsHandler(db))
+		})
+
 		r.Post("/logout", handlers.LogoutHandler(db))
 		if !cfg.RateLimitDisabled() {
 			r.With(httprate.Limit(
@@ -131,6 +138,7 @@ func bindRoutes(
 			r.Post("/track/{id}/merge", handlers.MergeTracksHandler(db))
 			r.Post("/track/{id}/mappings", handlers.MapItemHandler(db, database.ItemTrack))
 			r.Post("/track/{id}/mappings/primary", handlers.CreatePrimaryItemHandler(db, database.ItemTrack))
+			r.Post("/track/{id}/mappings/preview", handlers.PreviewMappingHandler(db, database.ItemTrack))
 			r.Delete("/track/{id}/mappings/{source_id}", handlers.UnmapItemHandler(db, database.ItemTrack))
 			r.Post("/track/{id}/aliases", handlers.CreateTrackAliasHandler(db))
 			r.Post("/track/{id}/artists", handlers.AddTrackArtistsHandler(db))
