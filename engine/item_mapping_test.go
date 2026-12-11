@@ -215,10 +215,14 @@ func TestConcurrentArtistMappingsKeepGroupsFlat(t *testing.T) {
 	}
 	close(start)
 	first, second := <-results, <-results
-	require.True(t,
-		(first == nil && errors.Is(second, db.ErrItemMappingConflict)) ||
-			(second == nil && errors.Is(first, db.ErrItemMappingConflict)),
-		"expected one successful mapping and one conflict, got %v and %v", first, second)
+	require.True(t, first == nil || second == nil, "expected a successful mapping, got %v and %v", first, second)
+	for _, err := range []error{first, second} {
+		require.True(t, err == nil || errors.Is(err, db.ErrItemMappingConflict), "unexpected mapping error: %v", err)
+	}
+	chains, err := store.Count(`SELECT COUNT(*) FROM artist_mappings a
+		JOIN artist_mappings b ON a.primary_artist_id = b.artist_id`)
+	require.NoError(t, err)
+	require.Zero(t, chains)
 }
 
 func TestCreateAlbumAndArtistPrimaries(t *testing.T) {

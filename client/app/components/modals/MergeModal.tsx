@@ -17,7 +17,7 @@ import { Link, useNavigate } from "react-router";
 import SubHeader from "../primitives/SubHeader";
 import { AsyncButton } from "../AsyncButton";
 import CreatePrimaryItemForm from "./CreatePrimaryItemForm";
-import MappingImpactSummary, { useMappingPreview } from "./MappingImpactSummary";
+import MappingImpactSummary, { mappingGroupSuffix, useMappingPreview } from "./MappingImpactSummary";
 
 interface Props {
   onClose: () => void;
@@ -48,9 +48,8 @@ export default function MergeModal(props: Props) {
   const type = props.type.toLowerCase() as ItemType;
   const action = isMapping ? "Map" : "Merge";
   const primary = props.mappings?.[0];
-  const canCreatePrimary = isMapping && (type === "artist"
-    ? !props.mappings?.some((mapping) => mapping.primary_id === props.currentId)
-    : !primary);
+  const canCreatePrimary = isMapping && (type === "artist" ||
+    !props.mappings?.some((mapping) => mapping.item_id === props.currentId));
 
   const toggleSelect = ({ title, id }: { title: string; id: number }) => {
     setMergeTarget({ title, id });
@@ -61,7 +60,7 @@ export default function MergeModal(props: Props) {
   const fromCurrent = props.mapFromCurrent || mergeOrderReversed;
   const from = fromCurrent ? current : mergeTarget;
   const to = fromCurrent ? mergeTarget : current;
-  const showPreview = isMapping && type !== "track" && mergeTarget.id !== 0 && !creatingPrimary;
+  const showPreview = isMapping && mergeTarget.id !== 0 && !creatingPrimary;
   const preview = useMappingPreview(type, from.id, showPreview ? { primary_id: to.id } : undefined);
 
   const runAction = async (
@@ -139,7 +138,7 @@ export default function MergeModal(props: Props) {
         <p className="mb-4">
           {type === "artist"
             ? "Apply artist credits to past and future plays. Use Unmap to remove a credit mapping."
-            : `Group past and future plays under the primary ${type}. Use Unmap to undo.`}
+            : `Group past and future plays under the primary ${type}. Use Unmap to remove an individual mapping.`}
         </p>
       )}
       <div className="flex flex-col items-center">
@@ -159,7 +158,7 @@ export default function MergeModal(props: Props) {
         />
         {mergeTarget.id !== 0 ? (
           <div className="flex flex-col items-center">
-            <p className="mt-5 mb-5">
+            <p className="mt-5 mb-5" aria-live={isMapping ? "polite" : undefined}>
               <strong>
                 <Link
                   className="underline"
@@ -168,8 +167,9 @@ export default function MergeModal(props: Props) {
                 >
                   {from.title}
                 </Link>
-              </strong>{" "}
-              will be {isMapping ? "mapped to" : "merged into"}{" "}
+              </strong>
+              {isMapping && mappingGroupSuffix(type, preview.data?.source_count)}
+              {" "}will be {isMapping ? "mapped to" : "merged into"}{" "}
               <strong>
                 <Link
                   className="underline"
@@ -190,7 +190,7 @@ export default function MergeModal(props: Props) {
                 runAction(() => props.mergeFunc(from.id, to.id, replaceImage), to.id)
               }
               loading={loading}
-              disabled={showPreview && preview.isFetching}
+              disabled={showPreview && (preview.isFetching || !preview.isSuccess)}
             >
               {isMapping ? `Map ${props.type}s` : "Merge Items"}
             </AsyncButton>
@@ -203,7 +203,7 @@ export default function MergeModal(props: Props) {
                   onChange={() => setMergeOrderReversed(!mergeOrderReversed)}
                 />
                 <label htmlFor="reverse-merge-order">
-                  Reverse {isMapping ? "mapping" : "merge"} order
+                  {isMapping ? `Map this ${type} to the selected ${type}` : "Reverse merge order"}
                 </label>
               </div>
             )}

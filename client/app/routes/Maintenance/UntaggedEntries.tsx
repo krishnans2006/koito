@@ -157,7 +157,6 @@ function UntaggedList({
                 type="button"
                 aria-label={`Map ${item.title}`}
                 className={actionClasses}
-                disabled={item.has_mapped_sources}
                 onClick={() => setSelected({ item, action: "map" })}
               >
                 Map

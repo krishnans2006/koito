@@ -133,6 +133,8 @@ export type MappingPreviewRequest = PrimaryItemMetadata & { primary_id?: number 
 export type MappingImpact = {
   track_count: number;
   listen_count: number;
+  source_count: number;
+  target_titles?: string[];
   mapped_away: { id: number; title: string; primary_id: number; primary_title: string }[];
 };
 

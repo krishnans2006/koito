@@ -3,6 +3,7 @@ package sqlite
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"fmt"
 
 	"github.com/gabehf/koito/internal/db"
@@ -124,55 +125,91 @@ func (s *Sqlite) MapItem(ctx context.Context, item db.ItemType, fromID, toID int
 	}
 	defer tx.Rollback()
 
-	if err := insertMapping(ctx, tx, m, fromID, toID, false); err != nil {
+	// Acquire the write lock before checking and moving existing mappings.
+	if _, err := tx.ExecContext(ctx, "UPDATE "+m.items+" SET id = id WHERE 0"); err != nil {
+		return err
+	}
+	if err := mapItemGroup(ctx, tx, m, fromID, []int32{toID}, false); err != nil {
 		return err
 	}
 	return tx.Commit()
 }
 
-func insertMapping(ctx context.Context, tx *sql.Tx, m mappingTable, fromID, toID int32, allowMultiple bool) error {
-	if fromID <= 0 || toID <= 0 || fromID == toID {
-		return db.ErrInvalidItemMapping
+// mapItemGroup moves incoming mappings before making their old primary a source.
+// The caller holds the write lock so the group stays flat throughout the change.
+func mapItemGroup(ctx context.Context, tx *sql.Tx, m mappingTable, sourceID int32, targetIDs []int32, allowMultiple bool) error {
+	targets, err := json.Marshal(targetIDs)
+	if err != nil {
+		return err
 	}
-	// Start with a write so concurrent mapping edits do not have to upgrade
-	// a read snapshot. A source cannot also be a primary, or vice versa.
+	if err := checkMappingTargets(ctx, tx, m, sourceID, string(targets), allowMultiple); err != nil {
+		return err
+	}
+
 	primaryKey := "primary_" + m.key
-	result, err := tx.ExecContext(ctx, `
+	rows, err := tx.QueryContext(ctx, "DELETE FROM "+m.table+" WHERE "+primaryKey+" = ? RETURNING "+m.key, sourceID)
+	if err != nil {
+		return fmt.Errorf("MapItem: detach incoming mappings: %w", err)
+	}
+	defer rows.Close()
+	sourceIDs := []int32{sourceID}
+	for rows.Next() {
+		var id int32
+		if err := rows.Scan(&id); err != nil {
+			return err
+		}
+		sourceIDs = append(sourceIDs, id)
+	}
+	if err := rows.Err(); err != nil {
+		return err
+	}
+	sources, err := json.Marshal(sourceIDs)
+	if err != nil {
+		return err
+	}
+	// Artist sources can already have some of the new credits. Keep their
+	// other mappings and skip any links that already exist.
+	_, err = tx.ExecContext(ctx, `
 		INSERT INTO `+m.table+` (`+m.key+`, `+primaryKey+`)
-		SELECT ?1, ?2
-		WHERE (SELECT COUNT(*) FROM `+m.items+` WHERE id IN (?1, ?2)) = 2
-		AND NOT EXISTS (
-			SELECT 1 FROM `+m.table+` WHERE `+primaryKey+` = ?1 OR `+m.key+` = ?2
-		)
-		AND (?3 OR NOT EXISTS (SELECT 1 FROM `+m.table+` WHERE `+m.key+` = ?1))
+		SELECT source.value, target.value
+		FROM json_each(?) source CROSS JOIN json_each(?) target
+		WHERE true
 		ON CONFLICT DO NOTHING
-	`, fromID, toID, allowMultiple)
+	`, string(sources), string(targets))
 	if err != nil {
 		return fmt.Errorf("MapItem: insert: %w", err)
 	}
-	inserted, err := result.RowsAffected()
-	if err != nil {
-		return fmt.Errorf("MapItem: inserted rows: %w", err)
-	}
-	if inserted != 0 {
-		return nil
-	}
+	return nil
+}
 
-	var count int
-	var exists bool
+func checkMappingTargets(ctx context.Context, tx *sql.Tx, m mappingTable, sourceID int32, targets string, allowMultiple bool) error {
+	var self, missing, conflict bool
 	if err := tx.QueryRowContext(ctx, `
-		SELECT (SELECT COUNT(*) FROM `+m.items+` WHERE id IN (?1, ?2)),
-		       EXISTS (SELECT 1 FROM `+m.table+` WHERE `+m.key+` = ?1 AND `+primaryKey+` = ?2)
-	`, fromID, toID).Scan(&count, &exists); err != nil {
-		return fmt.Errorf("MapItem: check existing items and mapping: %w", err)
+		SELECT EXISTS (SELECT 1 FROM json_each(:targets) WHERE value = :source),
+		       EXISTS (
+			SELECT :source UNION ALL SELECT value FROM json_each(:targets) WHERE value <> 0
+			EXCEPT SELECT id FROM `+m.items+`
+		), EXISTS (
+			SELECT 1 FROM json_each(:targets) target
+			WHERE `+m.hasTarget("target.value")+` OR (
+				NOT :allow_multiple AND `+m.hasTarget(":source")+` AND NOT EXISTS (
+					SELECT 1 FROM `+m.table+` WHERE `+m.key+` = :source AND primary_`+m.key+` = target.value
+				)
+			)
+		)`, sql.Named("source", sourceID), sql.Named("targets", targets), sql.Named("allow_multiple", allowMultiple)).
+		Scan(&self, &missing, &conflict); err != nil {
+		return err
 	}
-	if count != 2 {
+	switch {
+	case self:
+		return db.ErrInvalidItemMapping
+	case missing:
 		return db.ErrNotFound
-	}
-	if exists {
+	case conflict:
+		return db.ErrItemMappingConflict
+	default:
 		return nil
 	}
-	return db.ErrItemMappingConflict
 }
 
 func checkMergeMappings(ctx context.Context, tx *sql.Tx, m mappingTable, fromID, toID int32) error {

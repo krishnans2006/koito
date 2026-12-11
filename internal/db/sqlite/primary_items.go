@@ -52,10 +52,8 @@ func (s *Sqlite) CreatePrimaryItem(ctx context.Context, item db.ItemType, source
 	if len(ids) == 0 {
 		return nil, fmt.Errorf("%w: add at least one artist", db.ErrInvalidPrimaryItem)
 	}
-	for _, id := range ids {
-		if err := insertMapping(ctx, tx, m, sourceID, id, item == db.ItemArtist); err != nil {
-			return nil, err
-		}
+	if err := mapItemGroup(ctx, tx, m, sourceID, ids, item == db.ItemArtist); err != nil {
+		return nil, err
 	}
 	if err := tx.Commit(); err != nil {
 		return nil, err
