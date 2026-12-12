@@ -7,7 +7,7 @@ import {
 } from "api/api";
 import { useQuery } from "@tanstack/react-query";
 import CardHeader from "./primitives/CardHeader";
-import ArtistLinks from "./ArtistLinks";
+import { AlbumArtistCredit } from "./ArtistLinks";
 import MediaItem from "./primitives/MediaItem";
 import { Link } from "react-router";
 import { TopCardSkeleton } from "./skeletons/TopCardSkeleton";
@@ -101,12 +101,9 @@ export default function TopAlbumsCard({ period }: Props) {
               <ItemStatusLabels status={data.items[0].item} />
             </Link>
             <div>
-              <ArtistLinks
-                artists={
-                  data.items[0]?.item.artists
-                    ? [data.items[0]?.item.artists[0]]
-                    : [{ id: 0, name: "Unknown Artist" }]
-                }
+              <AlbumArtistCredit
+                album={data.items[0].item}
+                fallback="Unknown Artist"
               />
               <div className="color-fg-secondary">
                 {data.items[0]?.item.listen_count} plays
@@ -127,7 +124,9 @@ export default function TopAlbumsCard({ period }: Props) {
                 title={i.item.title}
                 status={i.item}
                 alt={i.item.title}
-                subtitle={<ArtistLinks artists={[i.item.artists[0]]} />}
+                subtitle={
+                  <AlbumArtistCredit album={i.item} fallback="Unknown Artist" />
+                }
                 meta={`${i.item.listen_count} plays`}
               />
             </div>

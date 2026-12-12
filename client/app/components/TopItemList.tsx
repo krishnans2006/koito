@@ -1,5 +1,5 @@
 import { Link } from "react-router";
-import ArtistLinks from "./ArtistLinks";
+import ArtistLinks, { AlbumArtistCredit } from "./ArtistLinks";
 import MediaItem, { MediaItemSkeleton } from "./primitives/MediaItem";
 import {
   type Album,
@@ -81,11 +81,7 @@ function ItemCard({
   const typedItem = item as Album & Track & Artist;
 
   const meta = isAlbum ? (
-    typedItem.is_various_artists ? (
-      "Various Artists"
-    ) : (
-      <ArtistLinks artists={[typedItem.artists[0]]} />
-    )
+    <AlbumArtistCredit album={typedItem} />
   ) : !isArtist ? (
     <ArtistLinks artists={typedItem.artists} />
   ) : undefined;

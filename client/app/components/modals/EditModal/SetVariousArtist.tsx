@@ -1,6 +1,6 @@
-import { useQuery } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { getAlbum } from "api/api";
-import { useEffect, useState } from "react";
+import { useRevalidator } from "react-router";
 import SubHeader from "~/components/primitives/SubHeader";
 
 interface Props {
@@ -8,20 +8,39 @@ interface Props {
 }
 
 export default function SetVariousArtists({ id }: Props) {
-  const [err, setErr] = useState("");
-  const [va, setVA] = useState(false);
-  const [success, setSuccess] = useState("");
+  const queryClient = useQueryClient();
+  const { revalidate } = useRevalidator();
+  const albumQueryKey = ["get-album", id];
 
   const { isPending, isError, data, error } = useQuery({
-    queryKey: ["get-album", id],
+    queryKey: albumQueryKey,
     queryFn: () => getAlbum(id),
   });
 
-  useEffect(() => {
-    if (data) {
-      setVA(data.is_various_artists);
-    }
-  }, [data]);
+  const update = useMutation({
+    scope: { id: `album-various-artists-${id}` },
+    mutationFn: async (isVariousArtists: boolean) => {
+      const response = await fetch(`/apis/web/v1/album/${id}`, {
+        method: "PATCH",
+        body: JSON.stringify({ is_various_artists: isVariousArtists }),
+        headers: {
+          "Content-Type": "application/json",
+        },
+      });
+      if (!response.ok) {
+        const { error } = await response.json();
+        throw new Error(error);
+      }
+    },
+    onSuccess: async () => {
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: albumQueryKey }),
+        queryClient.invalidateQueries({ queryKey: ["top/albums"] }),
+        queryClient.invalidateQueries({ queryKey: ["maintenance-items"] }),
+        revalidate(),
+      ]);
+    },
+  });
 
   if (isError) {
     return <p className="error">Error: {error.message}</p>;
@@ -29,24 +48,6 @@ export default function SetVariousArtists({ id }: Props) {
   if (isPending) {
     return <p>Loading...</p>;
   }
-
-  const updateVA = (val: boolean) => {
-    setErr("");
-    setSuccess("");
-    fetch(`/apis/web/v1/album/${id}`, {
-      method: "PATCH",
-      body: JSON.stringify({ is_various_artists: val }),
-      headers: {
-        "Content-Type": "application/json",
-      },
-    }).then((r) => {
-      if (r.ok) {
-        setSuccess("Successfully updated album");
-      } else {
-        r.json().then((r) => setErr(r.error));
-      }
-    });
-  };
 
   return (
     <div className="w-full">
@@ -56,18 +57,21 @@ export default function SetVariousArtists({ id }: Props) {
           name="mark-various-artists"
           id="mark-various-artists"
           className="w-30 px-3 py-2 rounded-md"
-          value={va.toString()}
-          onChange={(e) => {
-            const val = e.target.value === "true";
-            setVA(val);
-            updateVA(val);
-          }}
+          disabled={update.isPending}
+          value={String(
+            update.isPending ? update.variables : data.is_various_artists,
+          )}
+          onChange={(e) => update.mutate(e.target.value === "true")}
         >
           <option value="true">True</option>
           <option value="false">False</option>
         </select>
-        {err && <p className="error">{err}</p>}
-        {success && <p className="success">{success}</p>}
+        {update.error && (
+          <p className="error" role="alert">{update.error.message}</p>
+        )}
+        {update.isSuccess && (
+          <p className="success" role="status">Successfully updated album</p>
+        )}
       </div>
     </div>
   );

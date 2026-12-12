@@ -2,7 +2,7 @@ import ItemStatusLabels from "./primitives/ItemStatusLabels";
 import React from "react";
 import { Link } from "react-router";
 
-import type { SimpleArtists } from "api/api";
+import type { Album, SimpleArtists } from "api/api";
 
 type ArtistLinksProps = {
   artists: SimpleArtists[];
@@ -31,3 +31,16 @@ const ArtistLinks: React.FC<ArtistLinksProps> = ({ artists, linked = true }) => 
 };
 
 export default ArtistLinks;
+
+export function AlbumArtistCredit({
+  album,
+  fallback = null,
+}: {
+  album: Pick<Album, "is_various_artists" | "artists">;
+  fallback?: string | null;
+}) {
+  if (album.is_various_artists) return "Various Artists";
+
+  const artist = album.artists?.[0];
+  return artist ? <ArtistLinks artists={[artist]} /> : fallback;
+}

@@ -24,6 +24,7 @@ export async function clientLoader({ params }: LoaderFunctionArgs) {
 
 export default function Album() {
   const { album, mappings } = useLoaderData<typeof clientLoader>();
+  const artist = album.artists?.[0];
   const primaryID =
     mappings.find((m) => m.item_id === album.id)?.primary_id ?? album.id;
   const period = "all_time";
@@ -57,25 +58,17 @@ export default function Album() {
         return r;
       }}
       subContent={
-        <>
-          {album.artists.length > 0 && !album.is_various_artists && (
-            <p>
-              By{" "}
-              {
-                <span key={album.artists[0].id}>
-                  <Link
-                    className="hover:underline"
-                    to={`/artist/${album.artists[0].id}`}
-                  >
-                    {album.artists[0].name}
-                    <ItemStatusLabels status={album.artists[0]} />
-                  </Link>
-                </span>
-              }
-            </p>
-          )}
-          {album.is_various_artists && <p>By Various Artists</p>}
-        </>
+        album.is_various_artists ? (
+          <p>By Various Artists</p>
+        ) : artist && (
+          <p>
+            By{" "}
+            <Link className="hover:underline" to={`/artist/${artist.id}`}>
+              {artist.name}
+              <ItemStatusLabels status={artist} />
+            </Link>
+          </p>
+        )
       }
     >
       <div className="flex flex-col gap-10 md:gap-12 mt-8 max-w-[1400px]">
