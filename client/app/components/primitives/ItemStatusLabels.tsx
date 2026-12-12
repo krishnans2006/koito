@@ -1,17 +1,32 @@
 import type { ItemStatus } from "api/api";
+import { EyeOff, Link2, ListX, Unlink, type LucideIcon } from "lucide-react";
+
+function StatusIcon({ icon: Icon, label }: { icon: LucideIcon; label: string }) {
+  return (
+    <span
+      className="ml-1.5 inline-flex align-middle text-(--color-fg-secondary)"
+      role="img"
+      aria-label={label}
+      title={label}
+    >
+      <Icon size={14} aria-hidden="true" />
+    </span>
+  );
+}
 
 export default function ItemStatusLabels({ status }: { status?: ItemStatus }) {
   if (!status) return null;
-  const labelClass = "ml-2 whitespace-nowrap text-xs font-normal text-(--color-fg-secondary)";
 
   return (
     <>
-      {status.mapped && <span className={labelClass}>Mapped</span>}
+      {status.mapped && <StatusIcon icon={Link2} label="Mapped" />}
       {status.hidden_from_guests && (
-        <span className={labelClass} title="Hidden from guests">Hidden</span>
+        <StatusIcon icon={EyeOff} label="Hidden from guests" />
       )}
-      {status.orphaned && <span className={labelClass}>Orphaned</span>}
-      {status.no_displayed_tracks && <span className={labelClass}>No displayed tracks</span>}
+      {status.orphaned && <StatusIcon icon={Unlink} label="Orphaned" />}
+      {status.no_displayed_tracks && (
+        <StatusIcon icon={ListX} label="No displayed tracks" />
+      )}
     </>
   );
 }
