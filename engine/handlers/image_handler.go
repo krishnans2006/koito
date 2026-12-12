@@ -1,13 +1,14 @@
 package handlers
 
 import (
-	"context"
 	"errors"
 	"fmt"
 	"io/fs"
 	"net/http"
+	"strings"
 
 	"github.com/gabehf/koito/imagecache"
+	"github.com/gabehf/koito/internal/catalog"
 	"github.com/gabehf/koito/internal/db"
 	"github.com/gabehf/koito/internal/logger"
 	"github.com/go-chi/chi/v5"
@@ -33,11 +34,15 @@ func ImageHandler(store db.ImageStore) http.HandlerFunc {
 			return
 		}
 
+		if imgid == uuid.Nil {
+			serveDefaultImage(w, r, filename)
+			return
+		}
+
 		image, err := imagecache.GetImage(imgid, filename)
 		if errors.Is(err, fs.ErrNotExist) {
-			l.Debug().Err(err).Msgf("ImageHandler: Could not find requested image %s. Attempting to download from source", imgid.String())
-			image, err = imageHandlerRedownload(w, r, l, store, &downloadGroup, imgid, filename)
-			if err != nil {
+			image = imageHandlerRedownload(w, r, l, store, &downloadGroup, imgid, filename)
+			if image == nil {
 				return
 			}
 		} else if err != nil {
@@ -52,44 +57,43 @@ func ImageHandler(store db.ImageStore) http.HandlerFunc {
 	}
 }
 
-func imageHandlerRedownload(w http.ResponseWriter, r *http.Request, l *zerolog.Logger, store db.ImageStore, downloadGroup *singleflight.Group, imgid uuid.UUID, filename string) (*imagecache.ImageInfo, error) {
-	ctx := r.Context()
-
-	src, err := store.GetImageSource(ctx, imgid)
+func imageHandlerRedownload(w http.ResponseWriter, r *http.Request, l *zerolog.Logger, store db.ImageStore, downloadGroup *singleflight.Group, imgid uuid.UUID, filename string) *imagecache.ImageInfo {
+	src, err := store.GetImageSource(r.Context(), imgid)
 	if errors.Is(err, db.ErrNotFound) {
 		l.Debug().Msgf("Image with id '%s' not found", imgid.String())
 		http.NotFound(w, r)
-		return nil, err
-	} else if err != nil {
+		return nil
+	}
+	if err != nil {
 		l.Debug().Err(err).Msgf("Failed to get image source for image '%s'", imgid.String())
 		w.WriteHeader(http.StatusInternalServerError)
-		return nil, err
-	} else {
-		_, err, _ = downloadGroup.Do(imgid.String(), func() (any, error) {
-			if err := imagecache.DownloadImage(imgid, src); err != nil {
-				l.Err(err).Msg("ImageHandler: Failed to redownload missing image")
-				imageSize, err := imagecache.ParseImageSize(filename)
-				if err != nil {
-					http.NotFound(w, r)
-					return nil, err
-				}
-				serveDefaultImage(w, imageSize)
-				return nil, err
-			}
-			return nil, nil
-		})
+		return nil
+	}
+	if strings.TrimSpace(src) == "" || src == catalog.ImageSourceUserUpload {
+		l.Debug().Str("image_id", imgid.String()).Msg("ImageHandler: Missing cached image has no download URL")
+		serveDefaultImage(w, r, filename)
+		return nil
+	}
+
+	_, err, _ = downloadGroup.Do(imgid.String(), func() (any, error) {
+		l.Debug().Str("image_id", imgid.String()).Msg("ImageHandler: Attempting to download missing image from source")
+		err := imagecache.DownloadImage(imgid, src)
 		if err != nil {
-			// errors are already handled in the func
-			return nil, err
+			l.Err(err).Str("image_id", imgid.String()).Msg("ImageHandler: Failed to redownload missing image")
 		}
+		return nil, err
+	})
+	if err != nil {
+		serveDefaultImage(w, r, filename)
+		return nil
 	}
 
 	image, err := imagecache.GetImage(imgid, filename)
 	if err != nil {
 		w.WriteHeader(http.StatusInternalServerError)
-		return nil, err
+		return nil
 	}
-	return image, nil
+	return image
 }
 
 func defaultSVG(size imagecache.ImageSize) []byte {
@@ -108,14 +112,15 @@ func defaultSVG(size imagecache.ImageSize) []byte {
 	return []byte(svg)
 }
 
-func serveDefaultImage(w http.ResponseWriter, size imagecache.ImageSize) {
+func serveDefaultImage(w http.ResponseWriter, r *http.Request, filename string) {
+	size, err := imagecache.ParseImageSize(filename)
+	if err != nil {
+		http.NotFound(w, r)
+		return
+	}
+
 	w.Header().Set("Content-Type", "image/svg+xml")
 	w.Header().Set("Cache-Control", "no-store")
 	w.WriteHeader(http.StatusOK)
 	w.Write(defaultSVG(size))
-}
-
-// finds the item associated with the image id, downloads it, and saves it in the source path, returning the path to the image
-func downloadMissingImage(ctx context.Context, store db.ImageStore, id uuid.UUID) error {
-	return nil
 }
